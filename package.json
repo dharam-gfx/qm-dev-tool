@@ -3,7 +3,7 @@
   "displayName": "QM Dev Tool",
   "description": "Build path runner, Jira description generator, and code review assistant for VS Code.",
   "markdown": "github",
-  "publisher": "qm-team",
+  "publisher": "QMTeam",
   "private": false,
   "version": "0.0.1",
   "type": "module",
