@@ -1,0 +1,69 @@
+{
+  "name": "qm-dev-tool",
+  "displayName": "QM Dev Tool",
+  "description": "Build path runner, Jira description generator, and code review assistant for VS Code.",
+  "markdown": "github",
+  "publisher": "qm-team",
+  "private": false,
+  "version": "0.0.1",
+  "type": "module",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other",
+    "AI"
+  ],
+  "keywords": [
+    "qm",
+    "qm dev tool",
+    "build runner",
+    "jira",
+    "code review",
+    "copilot"
+  ],
+  "main": "./dist/extension.cjs",
+  "contributes": {
+    "commands": [
+      {
+        "command": "qmDevTool.openSidebar",
+        "title": "QM Dev Tool: Open Sidebar"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "qmDevToolSidebar",
+          "title": "QM Dev Tool",
+          "icon": "media/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "qmDevToolSidebar": [
+        {
+          "type": "webview",
+          "id": "qmDevToolSidebarView",
+          "name": "QM Dev Tool"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build:extension": "esbuild extension/extension.ts --bundle --platform=node --format=cjs --external:vscode --sourcemap --outfile=dist/extension.cjs",
+    "build": "npm run build:extension",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit",
+    "package:vsix": "npm run build:extension && vsce package --allow-missing-repository",
+    "publish:vsix": "npm run build:extension && vsce publish --allow-missing-repository"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/vscode": "^1.100.0",
+    "@vscode/vsce": "^3.6.2",
+    "esbuild": "^0.25.0",
+    "typescript": "~5.8.2"
+  }
+}

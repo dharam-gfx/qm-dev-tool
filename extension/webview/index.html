@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="__CSP__" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QM Dev Tool</title>
+    <style>
+        body {
+            font-family: var(--vscode-font-family);
+            color: var(--vscode-foreground);
+            background:
+                radial-gradient(1200px 500px at 15% -20%, color-mix(in srgb, var(--vscode-button-background), transparent 82%), transparent 60%),
+                radial-gradient(900px 500px at 100% 0%, color-mix(in srgb, var(--vscode-textLink-foreground), transparent 88%), transparent 60%),
+                var(--vscode-editor-background);
+            margin: 0;
+        }
+
+        .wrap {
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            max-width: 980px;
+            margin: 0 auto;
+        }
+
+        .hero {
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 12px;
+            padding: 12px;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-button-background) 10%);
+            box-shadow: 0 1px 0 color-mix(in srgb, var(--vscode-panel-border), transparent 45%);
+        }
+
+        .hero-title {
+            margin: 0;
+            font-size: 14px;
+            letter-spacing: 0.2px;
+        }
+
+        .hero-sub {
+            margin-top: 4px;
+            font-size: 11px;
+            opacity: 0.82;
+        }
+
+        .tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 6px;
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 12px;
+            padding: 6px;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-button-background) 6%);
+        }
+
+        .tabs button {
+            border: 1px solid var(--vscode-button-border);
+            background: transparent;
+            color: var(--vscode-foreground);
+            padding: 8px 6px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            border-radius: 8px;
+            transition: all .18s ease;
+        }
+
+        .tabs button.active {
+            background: var(--vscode-button-background);
+            color: var(--vscode-button-foreground);
+            border-color: color-mix(in srgb, var(--vscode-button-background), var(--vscode-button-foreground) 24%);
+            transform: translateY(-1px);
+        }
+
+        .tab-short {
+            display: none;
+        }
+
+        .panel {
+            display: none;
+            gap: 8px;
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 12px;
+            padding: 12px;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-button-background) 4%);
+        }
+
+        .panel.active {
+            display: grid;
+            animation: panelIn .16s ease;
+        }
+
+        @keyframes panelIn {
+            from {
+                opacity: 0;
+                transform: translateY(4px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .row {
+            display: grid;
+            gap: 4px;
+        }
+
+        label {
+            font-size: 11px;
+            opacity: .9;
+            font-weight: 600;
+            letter-spacing: 0.12px;
+        }
+
+        input,
+        textarea {
+            width: 100%;
+            box-sizing: border-box;
+            background: var(--vscode-input-background);
+            color: var(--vscode-input-foreground);
+            border: 1px solid var(--vscode-input-border);
+            padding: 8px;
+            font-size: 11px;
+            border-radius: 8px;
+            transition: border-color .15s ease, box-shadow .15s ease;
+        }
+
+        textarea {
+            min-height: 88px;
+            resize: vertical;
+        }
+
+        input:focus,
+        textarea:focus {
+            outline: none;
+            border-color: color-mix(in srgb, var(--vscode-focusBorder), transparent 15%);
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-focusBorder), transparent 75%);
+        }
+
+        button.action {
+            border: 1px solid var(--vscode-button-border);
+            background: var(--vscode-button-background);
+            color: var(--vscode-button-foreground);
+            padding: 8px 10px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: transform .12s ease, filter .12s ease, border-color .12s ease;
+        }
+
+        button.action:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        button.action:not(:disabled):hover {
+            filter: brightness(1.04);
+            transform: translateY(-1px);
+        }
+
+        button.secondary {
+            background: transparent;
+        }
+
+        button.danger {
+            background: color-mix(in srgb, var(--vscode-errorForeground), transparent 85%);
+            border-color: color-mix(in srgb, var(--vscode-errorForeground), transparent 45%);
+            color: var(--vscode-foreground);
+        }
+
+        button.ghost {
+            background: color-mix(in srgb, var(--vscode-button-background), transparent 75%);
+        }
+
+        .cfg {
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 10px;
+            padding: 10px;
+            display: grid;
+            gap: 8px;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-button-background) 6%);
+        }
+
+        #cfg-list {
+            display: grid;
+            gap: 12px;
+        }
+
+        .cfg-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .cfg-head-left {
+            font-size: 11px;
+            font-weight: 700;
+            opacity: 0.9;
+        }
+
+        .cfg-title {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 999px;
+            padding: 3px 8px;
+            background: color-mix(in srgb, var(--vscode-button-background), transparent 70%);
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+            max-width: 52%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .cfg-title.editing {
+            cursor: text;
+            padding: 0;
+            overflow: visible;
+            text-overflow: clip;
+        }
+
+        .cfg-title-input {
+            width: 100%;
+            border: none;
+            outline: none;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            padding: 3px 8px;
+            box-sizing: border-box;
+        }
+
+        .inline {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 6px;
+        }
+
+        .cfg-inline {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 120px auto auto;
+            gap: 6px;
+            align-items: end;
+        }
+
+        .note {
+            font-size: 11px;
+            padding: 10px;
+            border-left: 3px solid color-mix(in srgb, var(--vscode-textLink-foreground), white 8%);
+            border-radius: 8px;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-textLink-foreground) 12%);
+        }
+
+        .out {
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 10px;
+            padding: 10px;
+            white-space: pre-wrap;
+            font-size: 12px;
+            max-height: 340px;
+            overflow: auto;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-button-background) 5%);
+        }
+
+        .out.md {
+            white-space: normal;
+            line-height: 1.55;
+        }
+
+        .out.md h1,
+        .out.md h2,
+        .out.md h3,
+        .out.md h4 {
+            margin: 10px 0 6px;
+            line-height: 1.3;
+        }
+
+        .out.md h1 {
+            font-size: 16px;
+        }
+
+        .out.md h2 {
+            font-size: 14px;
+        }
+
+        .out.md h3,
+        .out.md h4 {
+            font-size: 12px;
+        }
+
+        .out.md p {
+            margin: 6px 0;
+        }
+
+        .out.md ul,
+        .out.md ol {
+            margin: 6px 0 8px 18px;
+            padding: 0;
+        }
+
+        .out.md li {
+            margin: 3px 0;
+        }
+
+        .out.md code {
+            background: color-mix(in srgb, var(--vscode-editor-background), #64748b 18%);
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 4px;
+            padding: 1px 4px;
+            font-family: var(--vscode-editor-font-family);
+        }
+
+        .out.md pre {
+            background: color-mix(in srgb, var(--vscode-editor-background), #64748b 14%);
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 6px;
+            padding: 10px;
+            overflow: auto;
+        }
+
+        .out.md pre code {
+            border: 0;
+            background: transparent;
+            padding: 0;
+        }
+
+        .out.md table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 8px 0;
+        }
+
+        .out.md th,
+        .out.md td {
+            border: 1px solid var(--vscode-panel-border);
+            padding: 6px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        .out.md th {
+            background: color-mix(in srgb, var(--vscode-editor-background), #64748b 15%);
+        }
+
+        .muted {
+            font-size: 10px;
+            opacity: .8;
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 8px;
+            padding: 6px 8px;
+            background: color-mix(in srgb, var(--vscode-editor-background), var(--vscode-button-background) 6%);
+        }
+
+        @media (max-width: 900px) {
+            .tabs {
+                grid-template-columns: 1fr 1fr 1fr;
+            }
+
+            .inline {
+                grid-template-columns: 1fr;
+            }
+
+            .cfg-inline {
+                grid-template-columns: 1fr 110px auto auto;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .wrap {
+                padding: 8px;
+                gap: 8px;
+            }
+
+            .hero {
+                padding: 10px;
+            }
+
+            .hero-title {
+                font-size: 13px;
+            }
+
+            .tabs button {
+                font-size: 10px;
+                padding: 6px 4px;
+            }
+
+            .tab-full {
+                display: none;
+            }
+
+            .tab-short {
+                display: inline;
+            }
+
+            .cfg-inline {
+                grid-template-columns: 1fr 1fr;
+                grid-template-areas:
+                    "build build"
+                    "delay delay"
+                    "run remove";
+            }
+
+            .cfg-inline>.row:first-child {
+                grid-area: build;
+            }
+
+            .cfg-inline>.row:nth-child(2) {
+                grid-area: delay;
+            }
+
+            .cfg-inline>button[data-run] {
+                grid-area: run;
+                width: 100%;
+            }
+
+            .cfg-inline>button[data-remove] {
+                grid-area: remove;
+                width: 100%;
+            }
+
+            .out {
+                max-height: 220px;
+            }
+        }
+
+        @media (max-width: 420px) {
+            .cfg-inline {
+                grid-template-columns: 1fr;
+                grid-template-areas:
+                    "build"
+                    "delay"
+                    "run"
+                    "remove";
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <div class="hero">
+            <h1 class="hero-title">QM Dev Tool</h1>
+            <div class="hero-sub">Build Runner | Jira Writer | AI Review</div>
+        </div>
+
+        <div class="tabs">
+            <button id="tab-build" class="active"><span class="tab-full">Build project</span><span
+                    class="tab-short">Build</span></button>
+            <button id="tab-jira"><span class="tab-full">Generate description</span><span
+                    class="tab-short">Jira</span></button>
+            <button id="tab-review"><span class="tab-full">Review changes</span><span
+                    class="tab-short">Review</span></button>
+        </div>
+
+        <div id="panel-build" class="panel active">
+            <div id="cfg-list"></div>
+            <div class="inline">
+                <button id="add-path" class="action secondary">Add Path</button>
+                <button id="run-all" class="action">Run All Paths</button>
+            </div>
+            <div id="build-result" class="out" style="display:none"></div>
+        </div>
+
+        <div id="panel-jira" class="panel">
+            <div class="note">Before generating: complete your branch changes, verify them locally, and include clear Jira context so the description and impact analysis are accurate.</div>
+            <div class="row">
+                <label for="jira-link">Jira card link</label>
+                <input id="jira-link" placeholder="https://your-domain.atlassian.net/browse/ABC-123" />
+            </div>
+            <div class="inline" style="grid-template-columns: auto 1fr; align-items: center;">
+                <button id="connect-jira" class="action secondary">Connect Jira</button>
+                <div id="jira-conn-status" class="muted">Not connected</div>
+            </div>
+            <div class="row">
+                <label for="jira-context">Jira card description (optional)</label>
+                <textarea id="jira-context" rows="5"></textarea>
+            </div>
+            <div class="inline" style="grid-template-columns: 1fr 1fr;">
+                <button id="jira-generate" class="action">Generate</button>
+                <button id="jira-copy" class="action secondary">Copy for Jira</button>
+            </div>
+            <div id="jira-meta" class="muted" style="display:none"></div>
+            <div id="jira-output" class="out" style="display:none"></div>
+        </div>
+
+        <div id="panel-review" class="panel">
+            <div class="note">Run AI review after your branch is ready. The review checks only your current branch diff against master and highlights risks, edge cases, and regressions.</div>
+            <div id="review-meta" class="muted" style="display:none"></div>
+            <button id="review-run" class="action">Run AI Review</button>
+            <div id="review-output" class="out" style="display:none"></div>
+        </div>
+
+        <details>
+            <summary>Prompt settings</summary>
+            <div class="row"><label for="jira-system">Jira system instructions</label><textarea id="jira-system"
+                    rows="4"></textarea></div>
+            <div class="row"><label for="jira-template">Jira prompt template</label><textarea id="jira-template"
+                    rows="8"></textarea></div>
+            <div class="row"><label for="review-system">Review system instructions</label><textarea id="review-system"
+                    rows="4"></textarea></div>
+            <div class="row"><label for="review-template">Review prompt template</label><textarea id="review-template"
+                    rows="8"></textarea></div>
+            <button id="save-prompts" class="action">Save prompt settings</button>
+        </details>
+    </div>
+
+    <script nonce="__NONCE__">
+        const vscode = acquireVsCodeApi();
+        let state = { buildConfigs: [], promptSettings: {}, jiraConfig: {} };
+        let lastJiraGeneratedText = '';
+
+        function request( method, payload ) {
+            const requestId = 'req-' + Date.now() + '-' + Math.floor( Math.random() * 100000 );
+            return new Promise( ( resolve, reject ) => {
+                const handler = ( event ) => {
+                    const msg = event.data;
+                    if ( !msg || msg.type !== 'bridgeResponse' || msg.requestId !== requestId ) return;
+                    window.removeEventListener( 'message', handler );
+                    if ( msg.ok ) resolve( msg.data ); else reject( new Error( msg.error || 'Request failed' ) );
+                };
+                window.addEventListener( 'message', handler );
+                vscode.postMessage( { type: 'bridgeRequest', requestId, method, payload: payload || {} } );
+            } );
+        }
+
+        function setTab( name ) {
+            ['build', 'jira', 'review'].forEach( ( key ) => {
+                document.getElementById( 'tab-' + key ).classList.toggle( 'active', key === name );
+                document.getElementById( 'panel-' + key ).classList.toggle( 'active', key === name );
+            } );
+        }
+
+        async function startProjectNameEdit( chip, id ) {
+            const idx = state.buildConfigs.findIndex( ( cfg ) => cfg.id === id );
+            if ( idx < 0 ) return;
+
+            const fallback = `Project ${idx + 1}`;
+            const current = ( state.buildConfigs[idx].displayName || '' ).trim() || fallback;
+
+            chip.classList.add( 'editing' );
+            chip.innerHTML = '';
+
+            const input = document.createElement( 'input' );
+            input.className = 'cfg-title-input';
+            input.type = 'text';
+            input.value = current;
+            chip.appendChild( input );
+            input.focus();
+            input.select();
+
+            let done = false;
+            const finish = async ( commit ) => {
+                if ( done ) return;
+                done = true;
+
+                if ( commit ) {
+                    const next = input.value.trim() || fallback;
+                    state.buildConfigs = state.buildConfigs.map( ( cfg ) => cfg.id === id ? { ...cfg, displayName: next } : cfg );
+                    await saveConfigs();
+                }
+
+                renderBuildConfigs();
+            };
+
+            input.addEventListener( 'keydown', async ( e ) => {
+                if ( e.key === 'Enter' ) {
+                    e.preventDefault();
+                    await finish( true );
+                } else if ( e.key === 'Escape' ) {
+                    e.preventDefault();
+                    await finish( false );
+                }
+            } );
+
+            input.addEventListener( 'blur', async () => {
+                await finish( true );
+            } );
+        }
+
+        function renderBuildConfigs() {
+            const list = document.getElementById( 'cfg-list' );
+            list.innerHTML = '';
+            state.buildConfigs.forEach( ( cfg, index ) => {
+                const title = ( cfg.displayName || '' ).trim() || `Project ${index + 1}`;
+                const row = document.createElement( 'div' );
+                row.className = 'cfg';
+                row.innerHTML =
+                    '<div class="cfg-head"><div class="cfg-head-left">Project path</div><div class="cfg-title" data-title="' + cfg.id + '">' + escapeHtml( title ) + '</div></div>' +
+                    '<div class="row"><input data-id="' + cfg.id + '" data-k="projectPath" value="' + ( cfg.projectPath || '' ).replace( /"/g, '&quot;' ) + '" /></div>' +
+                    '<div class="cfg-inline"><div class="row"><label>Build command</label><input data-id="' + cfg.id + '" data-k="buildCommand" value="' + ( cfg.buildCommand || '' ).replace( /"/g, '&quot;' ) + '" /></div><div class="row"><label>Delay (s)</label><input type="number" data-id="' + cfg.id + '" data-k="timeDelay" value="' + Number( cfg.timeDelay || 0 ) + '" /></div><button class="action ghost" data-run="' + cfg.id + '">Run</button><button class="action danger" data-remove="' + cfg.id + '">Remove</button></div>';
+                list.appendChild( row );
+            } );
+
+            list.querySelectorAll( '[data-title]' ).forEach( ( el ) => {
+                el.addEventListener( 'dblclick', async ( e ) => {
+                    const id = e.currentTarget.getAttribute( 'data-title' );
+                    if ( !id ) return;
+                    await startProjectNameEdit( e.currentTarget, id );
+                } );
+            } );
+
+            list.querySelectorAll( 'input[data-k]' ).forEach( ( el ) => {
+                el.addEventListener( 'change', ( e ) => {
+                    const id = e.target.getAttribute( 'data-id' );
+                    const key = e.target.getAttribute( 'data-k' );
+                    const value = key === 'timeDelay' ? Number( e.target.value || 0 ) : e.target.value;
+                    state.buildConfigs = state.buildConfigs.map( ( cfg ) => cfg.id === id ? { ...cfg, [key]: value } : cfg );
+                    saveConfigs();
+                } );
+            } );
+
+            list.querySelectorAll( 'button[data-remove]' ).forEach( ( el ) => {
+                el.addEventListener( 'click', async ( e ) => {
+                    const id = e.target.getAttribute( 'data-remove' );
+                    state.buildConfigs = state.buildConfigs.filter( ( cfg ) => cfg.id !== id );
+                    renderBuildConfigs();
+                    await saveConfigs();
+                } );
+            } );
+
+            list.querySelectorAll( 'button[data-run]' ).forEach( ( el ) => {
+                el.addEventListener( 'click', async ( e ) => {
+                    const id = e.target.getAttribute( 'data-run' );
+                    const cfg = state.buildConfigs.find( ( item ) => item.id === id );
+                    if ( !cfg ) return;
+
+                    const row = state.buildConfigs.findIndex( ( item ) => item.id === id ) + 1;
+                    try {
+                        output( 'build-result', 'Launching row ' + row + '...' );
+                        const result = await request( 'runBuildRow', { config: cfg, row } );
+                        const fails = ( result.failedRows || [] ).join( ', ' );
+                        const details = ( result.failedDetails || [] ).join( '\\n' );
+                        output( 'build-result', 'Launched ' + result.launchedCount + '/' + result.total + ' build.' + ( fails ? '\\nFailed rows: ' + fails : '' ) + ( details ? '\\n\\nDetails:\\n' + details : '' ) );
+                    } catch ( err ) {
+                        output( 'build-result', String( err.message || err ) );
+                    }
+                } );
+            } );
+        }
+
+        async function saveConfigs() {
+            await request( 'saveBuildConfigs', { configs: state.buildConfigs } );
+        }
+
+        function output( id, text ) {
+            const box = document.getElementById( id );
+            box.style.display = 'block';
+            box.classList.remove( 'md' );
+            box.textContent = text;
+        }
+
+        function escapeHtml( text ) {
+            return String( text )
+                .replace( /&/g, '&amp;' )
+                .replace( /</g, '&lt;' )
+                .replace( />/g, '&gt;' );
+        }
+
+        function formatInlineMarkdown( text ) {
+            let out = escapeHtml( text );
+            out = out.replace( /`([^`]+)`/g, '<code>$1</code>' );
+            out = out.replace( /\*\*([^*]+)\*\*/g, '<strong>$1</strong>' );
+            out = out.replace( /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>' );
+            return out;
+        }
+
+        function parseTableRow( line ) {
+            const raw = line.trim().replace( /^\|/, '' ).replace( /\|$/, '' );
+            return raw.split( '|' ).map( ( cell ) => formatInlineMarkdown( cell.trim() ) );
+        }
+
+        function flushTable( tableRows, htmlParts ) {
+            if ( tableRows.length < 2 ) return;
+            const header = parseTableRow( tableRows[0] );
+            const bodyRows = tableRows.slice( 2 ).map( parseTableRow );
+            htmlParts.push( '<table><thead><tr>' + header.map( ( h ) => `<th>${h}</th>` ).join( '' ) + '</tr></thead><tbody>' );
+            for ( const row of bodyRows ) {
+                htmlParts.push( '<tr>' + row.map( ( c ) => `<td>${c}</td>` ).join( '' ) + '</tr>' );
+            }
+            htmlParts.push( '</tbody></table>' );
+        }
+
+        function renderMarkdown( markdown ) {
+            const lines = String( markdown || '' ).replace( /\r\n/g, '\n' ).split( '\n' );
+            const htmlParts = [];
+            let inCode = false;
+            let codeBuffer = [];
+            let inUl = false;
+            let inOl = false;
+            let tableRows = [];
+
+            const closeLists = () => {
+                if ( inUl ) {
+                    htmlParts.push( '</ul>' );
+                    inUl = false;
+                }
+                if ( inOl ) {
+                    htmlParts.push( '</ol>' );
+                    inOl = false;
+                }
+            };
+
+            const closeTableIfNeeded = () => {
+                if ( tableRows.length > 0 ) {
+                    flushTable( tableRows, htmlParts );
+                    tableRows = [];
+                }
+            };
+
+            for ( const rawLine of lines ) {
+                const line = rawLine || '';
+                const trimmed = line.trim();
+
+                if ( /^```/.test( trimmed ) ) {
+                    closeLists();
+                    closeTableIfNeeded();
+                    if ( inCode ) {
+                        htmlParts.push( `<pre><code>${escapeHtml( codeBuffer.join( '\n' ) )}</code></pre>` );
+                        codeBuffer = [];
+                        inCode = false;
+                    } else {
+                        inCode = true;
+                    }
+                    continue;
+                }
+
+                if ( inCode ) {
+                    codeBuffer.push( line );
+                    continue;
+                }
+
+                if ( /^\|.*\|\s*$/.test( trimmed ) ) {
+                    closeLists();
+                    tableRows.push( line );
+                    continue;
+                }
+                closeTableIfNeeded();
+
+                const heading = trimmed.match( /^(#{1,6})\s+(.+)$/ );
+                if ( heading ) {
+                    closeLists();
+                    const level = heading[1].length;
+                    htmlParts.push( `<h${level}>${formatInlineMarkdown( heading[2] )}</h${level}>` );
+                    continue;
+                }
+
+                const ulItem = trimmed.match( /^[-*]\s+(.+)$/ );
+                if ( ulItem ) {
+                    if ( inOl ) {
+                        htmlParts.push( '</ol>' );
+                        inOl = false;
+                    }
+                    if ( !inUl ) {
+                        htmlParts.push( '<ul>' );
+                        inUl = true;
+                    }
+                    htmlParts.push( `<li>${formatInlineMarkdown( ulItem[1] )}</li>` );
+                    continue;
+                }
+
+                const olItem = trimmed.match( /^\d+\.\s+(.+)$/ );
+                if ( olItem ) {
+                    if ( inUl ) {
+                        htmlParts.push( '</ul>' );
+                        inUl = false;
+                    }
+                    if ( !inOl ) {
+                        htmlParts.push( '<ol>' );
+                        inOl = true;
+                    }
+                    htmlParts.push( `<li>${formatInlineMarkdown( olItem[1] )}</li>` );
+                    continue;
+                }
+
+                closeLists();
+                if ( !trimmed ) {
+                    continue;
+                }
+
+                htmlParts.push( `<p>${formatInlineMarkdown( trimmed )}</p>` );
+            }
+
+            closeLists();
+            closeTableIfNeeded();
+            if ( inCode ) {
+                htmlParts.push( `<pre><code>${escapeHtml( codeBuffer.join( '\n' ) )}</code></pre>` );
+            }
+
+            return htmlParts.join( '' ) || '<p>No response</p>';
+        }
+
+        function outputMarkdown( id, markdown ) {
+            const box = document.getElementById( id );
+            box.style.display = 'block';
+            box.classList.add( 'md' );
+            box.innerHTML = renderMarkdown( markdown );
+        }
+
+        function setJiraMeta( text ) {
+            const el = document.getElementById( 'jira-meta' );
+            if ( !text ) {
+                el.style.display = 'none';
+                el.textContent = '';
+                return;
+            }
+            el.style.display = 'block';
+            el.textContent = text;
+        }
+
+        function setReviewMeta( text ) {
+            const el = document.getElementById( 'review-meta' );
+            if ( !text ) {
+                el.style.display = 'none';
+                el.textContent = '';
+                return;
+            }
+            el.style.display = 'block';
+            el.textContent = text;
+        }
+
+        function updateJiraGenerateState() {
+            const link = ( document.getElementById( 'jira-link' ).value || '' ).trim();
+            const canGenerate = Boolean( link );
+            document.getElementById( 'jira-generate' ).disabled = !canGenerate;
+            return canGenerate;
+        }
+
+        function formatForJiraPaste( rawText ) {
+            let text = String( rawText || '' ).replace( /\r\n/g, '\n' ).trim();
+            if ( !text ) return '';
+
+            // Keep output compatible with Jira's new markdown-style editor.
+            text = text
+                .replace( /^h([1-6])\.\s+(.+)$/gmi, ( _, level, title ) => '#'.repeat( Number( level ) ) + ' ' + title )
+                .replace( /^\*\*(.+?)\*\*\s*$/gm, '### $1' )
+                .replace( /^#\s+/gm, '1. ' )
+                .replace( /^[*•]\s+/gm, '- ' );
+
+            text = text
+                .replace( /^Technical Implementation\s*:?$/im, '### Technical Implementation' )
+                .replace( /^Impact Analysis\s*:?$/im, '### Impact Analysis' )
+                .replace( /^Top 3 priorities\s*:?$/im, '### Top 3 priorities' )
+                .replace( /^Overall verdict\s*:?$/im, '### Overall verdict' );
+
+            // Keep checklist section as plain dash bullets (no brackets).
+            const lines = text.split( '\n' );
+            let inChecklist = false;
+            for ( let i = 0; i < lines.length; i += 1 ) {
+                const line = lines[i];
+                const trimmed = line.trim();
+
+                if ( /^#{1,6}\s+Quick Checklist$/i.test( trimmed ) || /^\*\*Quick Checklist\*\*$/i.test( trimmed ) ) {
+                    inChecklist = true;
+                    lines[i] = '### Quick Checklist';
+                    continue;
+                }
+
+                if ( inChecklist && /^#{1,6}\s+/.test( trimmed ) && !/^#{1,6}\s+Quick Checklist$/i.test( trimmed ) ) {
+                    inChecklist = false;
+                }
+
+                if ( inChecklist && /^[-*]\s+/.test( trimmed ) ) {
+                    lines[i] = line
+                        .replace( /^\s*[-*]\s+/, '- ' )
+                        .replace( /^-\s+\[[ xX]\]\s+/, '- ' );
+                }
+            }
+            text = lines.join( '\n' );
+
+            return text.replace( /\n{3,}/g, '\n\n' ).trim();
+        }
+
+        function renderJiraConnectionStatus() {
+            const status = document.getElementById( 'jira-conn-status' );
+            const cfg = state.jiraConfig || {};
+            if ( cfg.siteUrl && cfg.email && cfg.hasToken ) {
+                status.textContent = 'Connected: ' + cfg.email + ' @ ' + cfg.siteUrl;
+                return;
+            }
+            status.textContent = 'Not connected';
+        }
+
+        document.getElementById( 'tab-build' ).addEventListener( 'click', () => setTab( 'build' ) );
+        document.getElementById( 'tab-jira' ).addEventListener( 'click', () => setTab( 'jira' ) );
+        document.getElementById( 'tab-review' ).addEventListener( 'click', () => setTab( 'review' ) );
+
+        document.getElementById( 'add-path' ).addEventListener( 'click', async () => {
+            const nextNumber = state.buildConfigs.length + 1;
+            state.buildConfigs.push( { id: 'cfg-' + Date.now(), displayName: `Project ${nextNumber}`, projectPath: 'C:\\', buildCommand: 'npm run build', timeDelay: 0 } );
+            renderBuildConfigs();
+            await saveConfigs();
+        } );
+
+        document.getElementById( 'run-all' ).addEventListener( 'click', async () => {
+            try {
+                output( 'build-result', 'Launching build windows...' );
+                const result = await request( 'runBuilds', { configs: state.buildConfigs } );
+                const fails = ( result.failedRows || [] ).join( ', ' );
+                const details = ( result.failedDetails || [] ).join( '\n' );
+                output( 'build-result', 'Launched ' + result.launchedCount + '/' + result.total + ' builds.' + ( fails ? '\nFailed rows: ' + fails : '' ) + ( details ? '\n\nDetails:\n' + details : '' ) );
+            } catch ( e ) {
+                output( 'build-result', String( e.message || e ) );
+            }
+        } );
+
+        document.getElementById( 'jira-generate' ).addEventListener( 'click', async () => {
+            try {
+                if ( !updateJiraGenerateState() ) {
+                    output( 'jira-output', 'Enter Jira card link before generating.' );
+                    return;
+                }
+                setJiraMeta( '' );
+                output( 'jira-output', 'Generating description...' );
+                lastJiraGeneratedText = '';
+                const payload = {
+                    cardLink: document.getElementById( 'jira-link' ).value,
+                    cardContext: document.getElementById( 'jira-context' ).value
+                };
+                const result = await request( 'generateJira', payload );
+                const text = result.text || 'No response';
+                lastJiraGeneratedText = text;
+                const meta = result.meta || {};
+                const status = [
+                    `Model: ${meta.model || 'unknown'}`,
+                    `Jira data fetched: ${meta.jiraFetched ? 'Yes' : 'No'}`
+                ].join( ' | ' );
+                setJiraMeta( status );
+                outputMarkdown( 'jira-output', text );
+            } catch ( e ) {
+                setJiraMeta( '' );
+                output( 'jira-output', String( e.message || e ) );
+            }
+        } );
+
+        document.getElementById( 'jira-link' ).addEventListener( 'input', updateJiraGenerateState );
+        document.getElementById( 'jira-context' ).addEventListener( 'input', updateJiraGenerateState );
+
+        document.getElementById( 'jira-copy' ).addEventListener( 'click', async () => {
+            try {
+                const raw = lastJiraGeneratedText || '';
+                if ( !raw.trim() || raw.trim() === 'Generating description...' ) {
+                    output( 'jira-output', 'Generate Jira description first, then copy.' );
+                    return;
+                }
+
+                const formatted = formatForJiraPaste( raw );
+                await request( 'copyToClipboard', { text: formatted } );
+                setJiraMeta( ( document.getElementById( 'jira-meta' ).textContent || '' ) + ' | Copied for Jira' );
+                outputMarkdown( 'jira-output', raw );
+            } catch ( e ) {
+                output( 'jira-output', String( e.message || e ) );
+            }
+        } );
+
+        document.getElementById( 'review-run' ).addEventListener( 'click', async () => {
+            try {
+                setReviewMeta( '' );
+                output( 'review-output', 'Running review...' );
+                const result = await request( 'reviewChanges', {} );
+                const text = result.text || 'No response';
+                const meta = result.meta || {};
+                const status = [
+                    `Model: ${meta.model || 'unknown'}`,
+                    `Target: ${meta.target || 'master...current-branch'}`
+                ].join( ' | ' );
+                setReviewMeta( status );
+                outputMarkdown( 'review-output', text );
+            } catch ( e ) {
+                setReviewMeta( '' );
+                output( 'review-output', String( e.message || e ) );
+            }
+        } );
+
+        document.getElementById( 'save-prompts' ).addEventListener( 'click', async () => {
+            const settings = {
+                jiraSystemInstruction: document.getElementById( 'jira-system' ).value,
+                jiraPromptTemplate: document.getElementById( 'jira-template' ).value,
+                reviewSystemInstruction: document.getElementById( 'review-system' ).value,
+                reviewPromptTemplate: document.getElementById( 'review-template' ).value
+            };
+            await request( 'savePromptSettings', { settings } );
+        } );
+
+        document.getElementById( 'connect-jira' ).addEventListener( 'click', async () => {
+            try {
+                const data = await request( 'connectJira', {
+                    cardLink: document.getElementById( 'jira-link' ).value
+                } );
+                state.jiraConfig = data || {};
+                renderJiraConnectionStatus();
+                output( 'jira-output', 'Jira connection saved.' );
+            } catch ( e ) {
+                output( 'jira-output', String( e.message || e ) );
+            }
+        } );
+
+        async function init() {
+            const data = await request( 'getState', {} );
+            state = data;
+            if ( !Array.isArray( state.buildConfigs ) || state.buildConfigs.length === 0 ) {
+                state.buildConfigs = [{ id: 'cfg-' + Date.now(), projectPath: 'C:\\', buildCommand: 'npm run build', timeDelay: 0 }];
+            }
+            renderBuildConfigs();
+            state.jiraConfig = state.jiraConfig || {};
+            renderJiraConnectionStatus();
+            updateJiraGenerateState();
+            document.getElementById( 'jira-system' ).value = state.promptSettings.jiraSystemInstruction || '';
+            document.getElementById( 'jira-template' ).value = state.promptSettings.jiraPromptTemplate || '';
+            document.getElementById( 'review-system' ).value = state.promptSettings.reviewSystemInstruction || '';
+            document.getElementById( 'review-template' ).value = state.promptSettings.reviewPromptTemplate || '';
+        }
+
+        init().catch( ( e ) => output( 'build-result', String( e.message || e ) ) );
+    </script>
+</body>
+
+</html>
