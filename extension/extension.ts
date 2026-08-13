@@ -46,7 +46,7 @@ interface PromptRunResult {
 interface BridgeRequest {
     type: 'bridgeRequest';
     requestId: string;
-    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges';
+    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges';
     payload: Record<string, unknown>;
 }
 
@@ -211,6 +211,18 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         }
                         await vscode.env.clipboard.writeText( text );
                         this.reply( message.requestId, true, { copied: true } );
+                        break;
+                    }
+                    case 'selectProjectPath': {
+                        const currentPath = this.readString( message.payload.currentPath, '' );
+                        const selected = await vscode.window.showOpenDialog( {
+                            canSelectFiles: false,
+                            canSelectFolders: true,
+                            canSelectMany: false,
+                            defaultUri: currentPath ? vscode.Uri.file( currentPath ) : undefined,
+                            openLabel: 'Select Project Folder'
+                        } );
+                        this.reply( message.requestId, true, { path: selected?.[0]?.fsPath || '' } );
                         break;
                     }
                     case 'runBuilds': {
