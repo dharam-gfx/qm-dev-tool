@@ -53,7 +53,7 @@ interface PromptRunResult {
 interface BridgeRequest {
     type: 'bridgeRequest';
     requestId: string;
-    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings';
+    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings' | 'revertGitCommit';
     payload: Record<string, unknown>;
 }
 
@@ -256,6 +256,13 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         this.reply( message.requestId, true, data );
                         break;
                     }
+                    case 'revertGitCommit': {
+                        const commitId = this.readString( message.payload.commitId, '' );
+                        const branchName = this.readString( message.payload.branchName, '' );
+                        const data = await this.revertGitCommit( commitId, branchName );
+                        this.reply( message.requestId, true, data );
+                        break;
+                    }
                     case 'runBuilds': {
                         const configs = Array.isArray( message.payload.configs )
                             ? ( message.payload.configs as BuildConfigInput[] )
@@ -409,6 +416,24 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         }
 
         throw new Error( 'Unsupported Git action.' );
+    }
+
+    private async revertGitCommit( commitId: string, branchName: string ): Promise<{ message: string }> {
+        const normalizedCommitId = commitId.trim();
+        if ( !/^[0-9a-f]{7,40}$/i.test( normalizedCommitId ) ) {
+            throw new Error( 'Enter a valid commit ID using 7 to 40 hexadecimal characters.' );
+        }
+
+        const targetBranch = this.normalizeBranchName( branchName, '' );
+        if ( !targetBranch ) throw new Error( 'Enter a valid branch name.' );
+
+        const workspaceRoot = this.getWorkspaceRoot();
+        const terminal = this.getGitTerminal( workspaceRoot );
+        const commitArg = this.quotePowerShellArgument( normalizedCommitId );
+        const branchArg = this.quotePowerShellArgument( targetBranch );
+
+        terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if (-not $currentBranch) { throw 'Could not determine the current branch.' }; git checkout ${branchArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to the requested branch.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Git pull failed. You are still on the requested branch.' }; git revert ${commitArg}; if ($LASTEXITCODE -eq 0) { git checkout $currentBranch; Write-Host "Revert completed on ${targetBranch}. Returned to $currentBranch. Push manually when ready." } else { Write-Host "Revert conflict detected on ${targetBranch}. Resolve it manually. The terminal remains on the requested branch." }`, true );
+        return { message: 'Checkout, pull, and revert commands sent to the integrated terminal. Push remains manual; conflicts stay on the requested branch.' };
     }
 
     private async getJiraConfigState(): Promise<JiraConfigState> {

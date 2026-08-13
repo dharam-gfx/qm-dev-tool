@@ -689,6 +689,20 @@
             </div>
 
             <div class="git-section">
+                <h2 class="git-section-title">Revert commit</h2>
+                <div class="row">
+                    <label for="git-revert-commit">Commit ID</label>
+                    <input id="git-revert-commit" placeholder="a1b2c3d" />
+                </div>
+                <div class="row">
+                    <label for="git-revert-branch">Branch name</label>
+                    <input id="git-revert-branch" placeholder="develop" />
+                </div>
+                <button id="git-revert-run" class="action danger">Revert</button>
+                <div class="muted">Revert creates a new commit automatically. Push it manually after checking the result.</div>
+            </div>
+
+            <div class="git-section">
                 <h2 class="git-section-title">Branch names</h2>
                 <div class="branch-grid">
                     <div class="row"><label for="git-branch-dev">Dev</label><input id="git-branch-dev" /></div>
@@ -1181,6 +1195,24 @@
                 const result = await request( 'saveGitBranchSettings', { settings } );
                 state.gitBranchSettings = result.settings || settings;
                 output( 'git-output', 'Branch names saved.' );
+            } catch ( error ) {
+                output( 'git-output', String( error.message || error ) );
+            }
+        } );
+
+        document.getElementById( 'git-revert-run' ).addEventListener( 'click', async () => {
+            const commitId = document.getElementById( 'git-revert-commit' ).value.trim();
+            const branchName = document.getElementById( 'git-revert-branch' ).value.trim();
+            if ( !commitId || !branchName ) {
+                output( 'git-output', 'Enter both a commit ID and branch name.' );
+                return;
+            }
+            if ( !window.confirm( `Revert commit ${commitId} on ${branchName}? Git will create a new revert commit.` ) ) return;
+
+            try {
+                output( 'git-output', 'Running commit revert...' );
+                const result = await request( 'revertGitCommit', { commitId, branchName } );
+                output( 'git-output', result.message || 'Revert commands sent.' );
             } catch ( error ) {
                 output( 'git-output', String( error.message || error ) );
             }
