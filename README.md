@@ -13,19 +13,19 @@ This README is the content shown on the extension details page in VS Code and Ma
 
 ### Build tab
 
-![Build tab](screenshots/build-tab.png)
+![Build tab](https://raw.githubusercontent.com/dharam-gfx/qm-dev-tool/refs/heads/main/screenshots/build-tab.png)
 
 ### Jira tab
 
-![Jira tab](screenshots/jira-tab.png)
+![Jira tab](https://raw.githubusercontent.com/dharam-gfx/qm-dev-tool/refs/heads/main/screenshots/jira-tab.png)
 
 ### Review tab
 
-![Review tab](screenshots/review-tab.png)
+![Review tab](https://raw.githubusercontent.com/dharam-gfx/qm-dev-tool/refs/heads/main/screenshots/review-tab.png)
 
 ### Git tab
 
-![Git tab](screenshots/git-tab.png)
+![Git tab](https://raw.githubusercontent.com/dharam-gfx/qm-dev-tool/refs/heads/main/screenshots/git-tab.png)
 
 ## Features
 
@@ -132,7 +132,7 @@ QM Dev Tool uses VS Code chat models through your signed-in Copilot account.
 2. In VS Code open Extensions view
 3. Use Install from VSIX and select generated .vsix file
 
-The package command creates a file such as `qm-dev-tool-extension-0.0.8.vsix` in the workspace root.
+The package command creates a file such as `qm-dev-tool-extension-0.0.9.vsix` in the workspace root.
 
 ### From Marketplace
 
