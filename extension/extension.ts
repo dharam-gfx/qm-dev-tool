@@ -168,6 +168,8 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
     private view?: vscode.WebviewView;
     private gitTerminal?: vscode.Terminal;
     private gitTerminalRoot?: string;
+    private buildTerminal?: vscode.Terminal;
+    private buildTerminalRoot?: string;
 
     constructor( private readonly context: vscode.ExtensionContext ) { }
 
@@ -267,14 +269,16 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         const configs = Array.isArray( message.payload.configs )
                             ? ( message.payload.configs as BuildConfigInput[] )
                             : [];
-                        const data = await this.runBuilds( configs );
+                        const mode = this.readString( message.payload.mode, 'cmd' );
+                        const data = await this.runBuilds( configs, mode );
                         this.reply( message.requestId, true, data );
                         break;
                     }
                     case 'runBuildRow': {
                         const cfg = ( message.payload.config || {} ) as BuildConfigInput;
                         const row = Number.isFinite( message.payload.row as number ) ? ( message.payload.row as number ) : 1;
-                        const data = await this.runBuildRow( cfg, row );
+                        const mode = this.readString( message.payload.mode, 'cmd' );
+                        const data = await this.runBuildRow( cfg, row, mode );
                         this.reply( message.requestId, true, data );
                         break;
                     }
@@ -805,8 +809,54 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         return { command };
     }
 
-    private async runBuildRow( cfg: BuildConfigInput, row: number ) {
-        const launch = this.prepareBuildLaunch( cfg, row );
+    private getBuildTerminal( workspaceRoot: string ): vscode.Terminal {
+        if ( this.buildTerminal && this.buildTerminalRoot !== workspaceRoot ) {
+            this.buildTerminal.dispose();
+            this.buildTerminal = undefined;
+        }
+        if ( !this.buildTerminal || this.buildTerminal.exitStatus !== undefined ) {
+            this.buildTerminal = vscode.window.createTerminal( {
+                name: 'QM Dev Tool Build',
+                cwd: vscode.Uri.file( workspaceRoot ),
+                shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
+            } );
+            this.buildTerminalRoot = workspaceRoot;
+        }
+        this.buildTerminal.show( true );
+        return this.buildTerminal;
+    }
+
+    private createParallelBuildTerminal( workspaceRoot: string, row: number ): vscode.Terminal {
+        const terminal = vscode.window.createTerminal( {
+            name: `QM Dev Tool Build ${row}`,
+            cwd: vscode.Uri.file( workspaceRoot ),
+            shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
+        } );
+        terminal.show( false );
+        return terminal;
+    }
+
+    private prepareTerminalBuild( cfg: BuildConfigInput, row: number ): { command?: string; error?: string } {
+        const projectPath = this.normalizeProjectPath( cfg.projectPath || '' );
+        const buildCommand = ( cfg.buildCommand || '' ).trim();
+        const delay = Number.isFinite( cfg.timeDelay ) ? Math.max( 0, Math.floor( cfg.timeDelay ) ) : 0;
+
+        if ( !projectPath || !buildCommand ) {
+            return { error: `Row ${row}: Project path or build command is empty.` };
+        }
+        if ( !fs.existsSync( projectPath ) ) {
+            return { error: `Row ${row}: Project path not found -> ${projectPath}` };
+        }
+
+        const delayPart = delay > 0 ? `; Start-Sleep -Seconds ${delay}` : '';
+        return {
+            command: `Write-Host "Build ${row}: ${projectPath}"; Push-Location -LiteralPath ${this.quotePowerShellArgument( projectPath )}; try {${delayPart}; ${buildCommand} } finally { Pop-Location }`
+        };
+    }
+
+    private async runBuildRow( cfg: BuildConfigInput, row: number, mode: string ) {
+        const workspaceRoot = this.getWorkspaceRoot();
+        const launch = mode === 'terminal' ? this.prepareTerminalBuild( cfg, row ) : this.prepareBuildLaunch( cfg, row );
         if ( launch.error || !launch.command ) {
             return {
                 launchedCount: 0,
@@ -817,7 +867,11 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         }
 
         try {
-            await this.runCommand( launch.command );
+            if ( mode === 'terminal' ) {
+                this.getBuildTerminal( workspaceRoot ).sendText( launch.command, true );
+            } else {
+                await this.runCommand( launch.command );
+            }
             return { launchedCount: 1, total: 1, failedRows: [], failedDetails: [] };
         } catch ( error: any ) {
             return {
@@ -829,7 +883,7 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         }
     }
 
-    private async runBuilds( configs: BuildConfigInput[] ) {
+    private async runBuilds( configs: BuildConfigInput[], mode: string ) {
         if ( !Array.isArray( configs ) || configs.length === 0 ) {
             throw new Error( 'No build paths configured.' );
         }
@@ -841,7 +895,7 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         for ( let i = 0; i < configs.length; i += 1 ) {
             const row = i + 1;
             const cfg = configs[i];
-            const launch = this.prepareBuildLaunch( cfg, row );
+            const launch = mode === 'terminal' ? this.prepareTerminalBuild( cfg, row ) : this.prepareBuildLaunch( cfg, row );
 
             if ( launch.error || !launch.command ) {
                 failedRows.push( row );
@@ -850,7 +904,11 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
             }
 
             launchTasks.push(
-                this.runCommand( launch.command )
+                ( mode === 'terminal'
+                    ? Promise.resolve().then( () => {
+                        this.createParallelBuildTerminal( this.getWorkspaceRoot(), row ).sendText( launch.command!, true );
+                    } )
+                    : this.runCommand( launch.command ) )
                     .then( () => ( { row, ok: true } ) )
                     .catch( ( error: any ) => ( { row, ok: false, error: error?.message || 'Failed to launch command.' } ) )
             );

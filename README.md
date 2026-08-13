@@ -1,6 +1,6 @@
 # QM Dev Tool
 
-QM Dev Tool is a VS Code extension that combines three workflows in one sidebar:
+QM Dev Tool is a VS Code extension that combines four workflows in one sidebar:
 
 1. Run builds for multiple local project paths
 2. Generate Jira-ready descriptions from your current branch changes
@@ -19,6 +19,10 @@ This README is the content shown on the extension details page in VS Code and Ma
 4. Run all projects or run a single row
 5. Rename project cards with the pencil button or double-click on the project label
 6. Full project names wrap in the project header instead of being hidden
+7. Choose where builds run:
+	- **CMD window** is the default and opens each build outside VS Code
+	- **VS Code terminal** runs builds in visible integrated terminals
+8. Run All Paths starts terminal-mode builds in parallel, with one terminal per project
 
 ### Jira Tab
 
@@ -110,7 +114,7 @@ QM Dev Tool uses VS Code chat models through your signed-in Copilot account.
 2. In VS Code open Extensions view
 3. Use Install from VSIX and select generated .vsix file
 
-The package command creates a file such as `qm-dev-tool-extension-0.0.7.vsix` in the workspace root.
+The package command creates a file such as `qm-dev-tool-extension-0.0.8.vsix` in the workspace root.
 
 ### From Marketplace
 
@@ -166,3 +170,4 @@ Before publishing, test the generated VSIX in a clean Extension Development Host
 5. Git merge actions require a clean enough working tree for checkout and pull; resolve conflicts manually when they occur
 6. **Discard all** removes tracked local changes and cannot be undone through the extension
 7. Revert and merge conflicts must be resolved manually in the visible Git terminal
+8. Build terminal mode creates separate visible terminals so Run All Paths can execute projects in parallel

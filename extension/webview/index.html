@@ -162,6 +162,35 @@
             gap: 4px;
         }
 
+        .run-mode {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            padding: 8px 10px;
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 8px;
+        }
+
+        .run-mode-label {
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .run-mode option,
+        .run-mode input {
+            width: auto;
+        }
+
+        .run-mode-choice {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            font-weight: 400;
+            cursor: pointer;
+        }
+
         .path-picker {
             display: grid;
             grid-template-columns: minmax(0, 1fr) 34px;
@@ -617,6 +646,11 @@
         </div>
 
         <div id="panel-build" class="panel active">
+            <div class="run-mode" role="radiogroup" aria-label="Build run location">
+                <span class="run-mode-label">Run build in:</span>
+                <label class="run-mode-choice"><input type="radio" name="build-run-mode" value="cmd" checked /> CMD window</label>
+                <label class="run-mode-choice"><input type="radio" name="build-run-mode" value="terminal" /> VS Code terminal</label>
+            </div>
             <div id="cfg-list"></div>
             <div class="inline">
                 <button id="add-path" class="action secondary">Add Path</button>
@@ -734,6 +768,10 @@
         const vscode = acquireVsCodeApi();
         let state = { buildConfigs: [], promptSettings: {}, jiraConfig: {}, gitBranchSettings: {} };
         let lastJiraGeneratedText = '';
+
+        function getBuildRunMode() {
+            return document.querySelector( 'input[name="build-run-mode"]:checked' ).value;
+        }
 
         function applyThemeClass() {
             const background = getComputedStyle( document.body ).getPropertyValue( '--vscode-editor-background' ).trim();
@@ -895,7 +933,7 @@
                     const row = state.buildConfigs.findIndex( ( item ) => item.id === id ) + 1;
                     try {
                         output( 'build-result', 'Launching row ' + row + '...' );
-                        const result = await request( 'runBuildRow', { config: cfg, row } );
+                        const result = await request( 'runBuildRow', { config: cfg, row, mode: getBuildRunMode() } );
                         const fails = ( result.failedRows || [] ).join( ', ' );
                         const details = ( result.failedDetails || [] ).join( '\\n' );
                         output( 'build-result', 'Launched ' + result.launchedCount + '/' + result.total + ' build.' + ( fails ? '\\nFailed rows: ' + fails : '' ) + ( details ? '\\n\\nDetails:\\n' + details : '' ) );
@@ -1227,8 +1265,9 @@
 
         document.getElementById( 'run-all' ).addEventListener( 'click', async () => {
             try {
-                output( 'build-result', 'Launching build windows...' );
-                const result = await request( 'runBuilds', { configs: state.buildConfigs } );
+                const mode = getBuildRunMode();
+                output( 'build-result', mode === 'terminal' ? 'Launching builds in VS Code terminal...' : 'Launching build windows...' );
+                const result = await request( 'runBuilds', { configs: state.buildConfigs, mode } );
                 const fails = ( result.failedRows || [] ).join( ', ' );
                 const details = ( result.failedDetails || [] ).join( '\n' );
                 output( 'build-result', 'Launched ' + result.launchedCount + '/' + result.total + ' builds.' + ( fails ? '\nFailed rows: ' + fails : '' ) + ( details ? '\n\nDetails:\n' + details : '' ) );
