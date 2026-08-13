@@ -19,6 +19,13 @@ interface PromptSettings {
     reviewPromptTemplate: string;
 }
 
+interface GitBranchSettings {
+    dev: string;
+    stage: string;
+    uat: string;
+    master: string;
+}
+
 interface JiraConfigInput {
     siteUrl: string;
     email: string;
@@ -46,12 +53,19 @@ interface PromptRunResult {
 interface BridgeRequest {
     type: 'bridgeRequest';
     requestId: string;
-    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges';
+    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings';
     payload: Record<string, unknown>;
 }
 
 const VIEW_CONTAINER_ID = 'qmDevToolSidebar';
 const VIEW_ID = 'qmDevToolSidebarView';
+
+const DEFAULT_GIT_BRANCH_SETTINGS: GitBranchSettings = {
+    dev: 'develop',
+    stage: 'stage',
+    uat: 'UAT',
+    master: 'master'
+};
 
 const DEFAULT_PROMPTS: PromptSettings = {
     jiraSystemInstruction:
@@ -152,6 +166,8 @@ export function deactivate() {
 
 class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
     private view?: vscode.WebviewView;
+    private gitTerminal?: vscode.Terminal;
+    private gitTerminalRoot?: string;
 
     constructor( private readonly context: vscode.ExtensionContext ) { }
 
@@ -173,7 +189,8 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         const data = {
                             buildConfigs: this.getBuildConfigs(),
                             promptSettings: this.getPromptSettings(),
-                            jiraConfig: await this.getJiraConfigState()
+                            jiraConfig: await this.getJiraConfigState(),
+                            gitBranchSettings: this.getGitBranchSettings()
                         };
                         this.reply( message.requestId, true, data );
                         break;
@@ -225,6 +242,20 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         this.reply( message.requestId, true, { path: selected?.[0]?.fsPath || '' } );
                         break;
                     }
+                    case 'saveGitBranchSettings': {
+                        const settings = this.normalizeGitBranchSettings( message.payload.settings );
+                        await this.context.globalState.update( 'qmGitBranchSettings', settings );
+                        this.reply( message.requestId, true, { saved: true, settings } );
+                        break;
+                    }
+                    case 'runGitAction': {
+                        const action = this.readString( message.payload.action, '' );
+                        const commitMessage = this.readString( message.payload.commitMessage, '' );
+                        const target = this.readString( message.payload.target, '' );
+                        const data = await this.runGitAction( action, commitMessage, target );
+                        this.reply( message.requestId, true, data );
+                        break;
+                    }
                     case 'runBuilds': {
                         const configs = Array.isArray( message.payload.configs )
                             ? ( message.payload.configs as BuildConfigInput[] )
@@ -272,6 +303,112 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
 
     private getPromptSettings(): PromptSettings {
         return this.context.globalState.get<PromptSettings>( 'qmPromptSettings', DEFAULT_PROMPTS );
+    }
+
+    private getGitBranchSettings(): GitBranchSettings {
+        return this.normalizeGitBranchSettings( this.context.globalState.get<Partial<GitBranchSettings>>( 'qmGitBranchSettings', DEFAULT_GIT_BRANCH_SETTINGS ) );
+    }
+
+    private normalizeGitBranchSettings( value: unknown ): GitBranchSettings {
+        const input = ( value || {} ) as Partial<GitBranchSettings>;
+        return {
+            dev: this.normalizeBranchName( input.dev, DEFAULT_GIT_BRANCH_SETTINGS.dev ),
+            stage: this.normalizeBranchName( input.stage, DEFAULT_GIT_BRANCH_SETTINGS.stage ),
+            uat: this.normalizeBranchName( input.uat, DEFAULT_GIT_BRANCH_SETTINGS.uat ),
+            master: this.normalizeBranchName( input.master, DEFAULT_GIT_BRANCH_SETTINGS.master )
+        };
+    }
+
+    private normalizeBranchName( value: unknown, fallback: string ): string {
+        const name = this.readString( value, '' ).trim();
+        if ( !name || !/^[A-Za-z0-9._/-]+$/.test( name ) || name.startsWith( '/' ) || name.endsWith( '/' ) ) {
+            return fallback;
+        }
+        return name;
+    }
+
+    private quoteGitArgument( value: string ): string {
+        return `"${value.replaceAll( '"', '\\"' )}"`;
+    }
+
+    private quotePowerShellArgument( value: string ): string {
+        return `'${value.replaceAll( "'", "''" )}'`;
+    }
+
+    private getGitTerminal( workspaceRoot: string ): vscode.Terminal {
+        if ( this.gitTerminal && this.gitTerminalRoot !== workspaceRoot ) {
+            this.gitTerminal.dispose();
+            this.gitTerminal = undefined;
+        }
+        if ( !this.gitTerminal || this.gitTerminal.exitStatus !== undefined ) {
+            this.gitTerminal = vscode.window.createTerminal( {
+                name: 'QM Dev Tool Git',
+                cwd: vscode.Uri.file( workspaceRoot ),
+                shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
+            } );
+            this.gitTerminalRoot = workspaceRoot;
+        }
+        this.gitTerminal.show( true );
+        return this.gitTerminal;
+    }
+
+    private async runGitAction( action: string, commitMessage: string, target: string ): Promise<{ message: string }> {
+        const workspaceRoot = this.getWorkspaceRoot();
+        const terminal = this.getGitTerminal( workspaceRoot );
+
+        if ( action === 'add' ) {
+            terminal.sendText( 'git add -A', true );
+            return { message: 'Git add command sent to the integrated terminal.' };
+        }
+        if ( action === 'discardStaged' ) {
+            terminal.sendText( 'git restore --staged .', true );
+            return { message: 'Unstage command sent to the integrated terminal.' };
+        }
+        if ( action === 'discardAll' ) {
+            terminal.sendText( 'git reset --hard HEAD', true );
+            return { message: 'Discard all command sent to the integrated terminal.' };
+        }
+        if ( action === 'status' ) {
+            terminal.sendText( 'git status --short --branch', true );
+            return { message: 'Git status command sent to the integrated terminal.' };
+        }
+        if ( action === 'mergeAbort' ) {
+            terminal.sendText( 'git merge --abort', true );
+            return { message: 'Merge abort command sent to the integrated terminal.' };
+        }
+        if ( action === 'pull' ) {
+            terminal.sendText( 'git pull', true );
+            return { message: 'Git pull command sent to the integrated terminal.' };
+        }
+        if ( action === 'commit' ) {
+            const message = commitMessage.trim();
+            if ( !message ) throw new Error( 'Enter a commit message first.' );
+            terminal.sendText( `git commit -m ${this.quotePowerShellArgument( message )}`, true );
+            return { message: 'Git commit command sent to the integrated terminal.' };
+        }
+        if ( action === 'push' ) {
+            terminal.sendText( 'git push', true );
+            return { message: 'Git push command sent to the integrated terminal.' };
+        }
+        if ( action === 'merge' ) {
+            const settings = this.getGitBranchSettings();
+            const branchTarget = this.normalizeBranchName( target, '' );
+            if ( !branchTarget || !Object.values( settings ).includes( branchTarget ) ) {
+                throw new Error( 'Choose a configured target branch.' );
+            }
+            const targetArg = this.quotePowerShellArgument( branchTarget );
+            terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if ($currentBranch -eq ${targetArg}) { throw 'Current branch is already the target branch.' }; git checkout ${targetArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to the target branch.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Git pull failed. You are still on the target branch.' }; git merge $currentBranch; if ($LASTEXITCODE -eq 0) { git checkout $currentBranch; Write-Host "Merge completed. Returned to $currentBranch. Commit and push manually when ready." } else { Write-Host "Merge conflict detected. Resolve it manually on ${branchTarget}. The terminal remains on the target branch." }`, true );
+            return { message: 'Checkout, pull, and merge commands sent. The branch returns only when the merge succeeds; conflicts remain on the target branch for manual resolution.' };
+        }
+
+        if ( action === 'mergeMaster' ) {
+            const masterBranch = this.getGitBranchSettings().master;
+            const masterArg = this.quotePowerShellArgument( masterBranch );
+            terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if ($currentBranch -eq ${masterArg}) { throw 'Current branch is already the master branch.' }; git checkout ${masterArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to master.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Master pull failed. You are still on master.' }; git checkout $currentBranch; if ($LASTEXITCODE -ne 0) { throw 'Could not return to the current branch.' }; git merge ${masterArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Master merge completed on $currentBranch. Commit and push manually when ready." } else { Write-Host "Merge conflict detected. Resolve it manually on $currentBranch." }`, true );
+            return { message: 'Master checkout, pull, and merge commands sent. Commit and push remain manual.' };
+        }
+
+        throw new Error( 'Unsupported Git action.' );
     }
 
     private async getJiraConfigState(): Promise<JiraConfigState> {
