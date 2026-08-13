@@ -9,6 +9,24 @@ QM Dev Tool is a VS Code extension that combines four workflows in one sidebar:
 
 This README is the content shown on the extension details page in VS Code and Marketplace.
 
+## Screenshots
+
+### Build tab
+
+![Build tab](screenshots/build-tab.png)
+
+### Jira tab
+
+![Jira tab](screenshots/jira-tab.png)
+
+### Review tab
+
+![Review tab](screenshots/review-tab.png)
+
+### Git tab
+
+![Git tab](screenshots/git-tab.png)
+
 ## Features
 
 ### Build Tab
