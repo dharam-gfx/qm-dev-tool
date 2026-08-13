@@ -22,6 +22,8 @@
             display: flex;
             flex-direction: column;
             gap: 12px;
+            min-height: 100vh;
+            box-sizing: border-box;
             max-width: 980px;
             margin: 0 auto;
         }
@@ -92,8 +94,21 @@
         }
 
         .panel.active {
-            display: grid;
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            min-height: 0;
             animation: panelIn .16s ease;
+        }
+
+        .panel.active .out {
+            flex: 1;
+            min-height: 0;
+            max-height: none;
+        }
+
+        details {
+            margin-top: auto;
         }
 
         @keyframes panelIn {
@@ -170,6 +185,15 @@
 
         button.secondary {
             background: transparent;
+        }
+
+        #add-path {
+            background: color-mix(in srgb, var(--vscode-textLink-foreground), transparent 82%);
+            border-color: color-mix(in srgb, var(--vscode-textLink-foreground), transparent 35%);
+        }
+
+        #add-path:not(:disabled):hover {
+            background: color-mix(in srgb, var(--vscode-textLink-foreground), transparent 72%);
         }
 
         button.danger {
@@ -475,7 +499,8 @@
         </div>
 
         <div id="panel-jira" class="panel">
-            <div class="note">Before generating: complete your branch changes, verify them locally, and include clear Jira context so the description and impact analysis are accurate.</div>
+            <div class="note">Before generating: complete your branch changes, verify them locally, and include clear
+                Jira context so the description and impact analysis are accurate.</div>
             <div class="row">
                 <label for="jira-link">Jira card link</label>
                 <input id="jira-link" placeholder="https://your-domain.atlassian.net/browse/ABC-123" />
@@ -497,7 +522,8 @@
         </div>
 
         <div id="panel-review" class="panel">
-            <div class="note">Run AI review after your branch is ready. The review checks only your current branch diff against master and highlights risks, edge cases, and regressions.</div>
+            <div class="note">Run AI review after your branch is ready. The review checks your branch diff against master
+                with complete current contents of changed files to verify imports, declarations, and surrounding code.</div>
             <div id="review-meta" class="muted" style="display:none"></div>
             <button id="review-run" class="action">Run AI Review</button>
             <div id="review-output" class="out" style="display:none"></div>

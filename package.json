@@ -1,11 +1,11 @@
 {
-  "name": "qm-dev-tool",
-  "displayName": "QM Dev Tool",
+  "name": "qm-dev-tool-extension",
+  "displayName": "QM Dev Tool by QMTeam",
   "description": "Build path runner, Jira description generator, and code review assistant for VS Code.",
   "markdown": "github",
   "publisher": "QMTeam",
   "private": false,
-  "version": "0.0.2",
+  "version": "0.0.5",
   "type": "module",
   "icon": "media/icon.png",
   "engines": {

@@ -71,7 +71,7 @@ For each branch provide:
 Technical Implementation - list every changed file, what changed, and why.
 Impact Analysis - runtime impact, affected themes/inventory, URL params, dependencies, flags, breaking changes, fixes.`,
     reviewSystemInstruction:
-        'You are a Lead/Senior Engineer reviewing only user changes. Verify findings against context and avoid unrelated comments.',
+        'You are a Lead/Senior Engineer reviewing user changes. Use the complete current contents of changed files to verify imports, declarations, types, and project patterns. Report only issues caused by or affected by the current changes; do not report unrelated legacy issues.',
     reviewPromptTemplate: `Act as a Lead/Senior Engineer and review ONLY the code changes I made.
 
 First understand project patterns and conventions in context.
@@ -90,6 +90,8 @@ Check for:
 - Memory leaks / cleanup issues
 - Regressions
 - Unnecessary complexity
+
+Review context includes the complete current contents of every changed file, followed by the focused diff. Use the full file contents to verify whether symbols, constants, imports, types, and helper functions already exist before reporting an issue.
 
 Diff context:
 <INSERT_GIT_DIFF_OUTPUT>
@@ -749,13 +751,30 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         const workspaceRoot = this.getWorkspaceRoot();
         const currentBranch = await this.getCurrentBranchName( workspaceRoot );
         const nameStatus = await this.runCommand( `git diff master...${currentBranch} --name-status`, workspaceRoot );
+        const changedFilesOutput = await this.runCommand( `git diff master...${currentBranch} --name-only -z`, workspaceRoot );
         const diff = await this.runCommand( `git diff master...${currentBranch}`, workspaceRoot );
+        const changedFiles = changedFilesOutput.split( '\0' ).map( ( file ) => file.trim() ).filter( Boolean );
+        const fileContents: string[] = [];
+
+        for ( const file of changedFiles ) {
+            if ( path.isAbsolute( file ) || file.split( /[\\/]+/ ).includes( '..' ) ) continue;
+
+            try {
+                const content = await fs.promises.readFile( path.join( workspaceRoot, file ), 'utf8' );
+                fileContents.push( `File: ${file}\n<FILE_CONTENT>\n${content}\n</FILE_CONTENT>` );
+            } catch {
+                // Deleted or unreadable files remain represented by the diff.
+            }
+        }
 
         return [
             `Target: master...${currentBranch}`,
             '',
             'Changed Files (--name-status):',
             nameStatus.trim() || 'No changed files.',
+            '',
+            'Complete Current Contents Of Changed Files:',
+            fileContents.join( '\n\n' ) || 'No readable changed files.',
             '',
             'Diff:',
             diff.trim() || 'No diff content.'
@@ -813,7 +832,10 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         const currentBranch = await this.getCurrentBranchName( workspaceRoot );
         const prompts = this.getPromptSettings();
         const diffReport = await this.getReviewContext();
-        const userPrompt = prompts.reviewPromptTemplate.replace( '<INSERT_GIT_DIFF_OUTPUT>', diffReport || '(No diff output)' );
+        const userPrompt = [
+            prompts.reviewPromptTemplate.replace( '<INSERT_GIT_DIFF_OUTPUT>', diffReport || '(No diff output)' ),
+            'Grounding rule: verify every finding against the complete current file contents. Do not claim that an import, constant, type, or helper is missing unless it is absent from the supplied full file context.'
+        ].join( '\n\n' );
         const result = await this.runCopilotPrompt( prompts.reviewSystemInstruction, userPrompt );
         return {
             text: result.text,
