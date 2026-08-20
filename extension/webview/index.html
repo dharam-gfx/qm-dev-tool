@@ -665,6 +665,7 @@
             <div class="row">
                 <label for="jira-link">Jira card link</label>
                 <input id="jira-link" placeholder="https://your-domain.atlassian.net/browse/ABC-123" />
+                <div id="jira-link-validation" class="muted" style="display:none"></div>
             </div>
             <div class="inline" style="grid-template-columns: auto 1fr; align-items: center;">
                 <button id="connect-jira" class="action secondary">Connect Jira</button>
@@ -683,12 +684,26 @@
         </div>
 
         <div id="panel-review" class="panel">
-            <div class="note">Run AI review after your branch is ready. The review checks your branch diff against
-                master
-                with complete current contents of changed files to verify imports, declarations, and surrounding code.
+            <div class="note">Review your branch against the configured base branch using the complete current contents
+                of changed files. Jira + code also checks the implementation against ticket requirements and acceptance
+                criteria; Logic review focuses only on verified code behavior.
             </div>
+            <div class="run-mode" role="radiogroup" aria-label="Code review mode">
+                <span class="run-mode-label">Review type:</span>
+                <label class="run-mode-choice"><input type="radio" name="review-mode" value="jira" checked /> Jira ticket + code</label>
+                <label class="run-mode-choice"><input type="radio" name="review-mode" value="logic" /> Logic review</label>
+            </div>
+            <div id="review-jira-fields" class="row">
+                <label for="review-jira-link">Jira ticket link</label>
+                <input id="review-jira-link" placeholder="https://your-domain.atlassian.net/browse/ABC-123" />
+                <div class="inline" style="grid-template-columns: auto 1fr; align-items: center;">
+                    <button id="review-connect-jira" class="action secondary">Connect Jira</button>
+                    <div id="review-jira-status" class="muted">Not connected</div>
+                </div>
+            </div>
+            <div id="review-mode-note" class="muted">Connect Jira to enable Jira-guided code review.</div>
             <div id="review-meta" class="muted" style="display:none"></div>
-            <button id="review-run" class="action">Run AI Review</button>
+            <button id="review-run" class="action" disabled>Run Jira Code Review</button>
             <div id="review-output" class="out" style="display:none"></div>
         </div>
 
@@ -712,7 +727,7 @@
 
             <div class="git-section">
                 <h2 class="git-section-title">Branch merge actions</h2>
-                <div class="note">Merge actions check out the target branch, pull the latest changes, and merge your current branch. A successful merge returns to your original branch. Conflicts stay on the target branch for manual resolution. Commit and push manually when ready.</div>
+                <div class="note">Dev, Stage, and UAT checks pull the target branch and test the merge. If no conflicts are found, the test merge is aborted and you return to your current branch. If conflicts are found, stay on the target branch, get approval from your lead, resolve them manually, and push.</div>
                 <div class="git-actions">
                     <button class="action" data-git-merge="dev">Current branch to Dev</button>
                     <button class="action" data-git-merge="stage">Current branch to Stage</button>
@@ -720,6 +735,20 @@
                     <button class="action" data-git-merge="master">Merge Master to current</button>
                     <button class="action danger" data-git-action="mergeAbort">Abort merge</button>
                 </div>
+            </div>
+
+            <div class="git-section">
+                <h2 class="git-section-title">Create branch</h2>
+                <div class="note">Name the branch after the Jira ticket key so the work stays traceable. Use the ticket key on its own, or the key followed by a short summary of your change.</div>
+                <div class="row">
+                    <label for="git-new-branch">Branch name</label>
+                    <input id="git-new-branch" placeholder="ABC-1234-short-summary" />
+                </div>
+                <div class="git-actions">
+                    <button class="action" data-git-create="current" disabled>Create from current branch</button>
+                    <button class="action" data-git-create="master" disabled>Create from Master</button>
+                </div>
+                <div class="muted">Both actions pull the latest changes before creating the branch.</div>
             </div>
 
             <div class="git-section">
@@ -732,7 +761,7 @@
                     <label for="git-revert-branch">Branch name</label>
                     <input id="git-revert-branch" placeholder="develop" />
                 </div>
-                <button id="git-revert-run" class="action danger">Revert</button>
+                <button id="git-revert-run" class="action danger" disabled>Revert</button>
                 <div class="muted">Revert creates a new commit automatically. Push it manually after checking the result.</div>
             </div>
 
@@ -768,9 +797,60 @@
         const vscode = acquireVsCodeApi();
         let state = { buildConfigs: [], promptSettings: {}, jiraConfig: {}, gitBranchSettings: {} };
         let lastJiraGeneratedText = '';
+        const reviewResults = {
+            jira: { text: '', meta: '' },
+            logic: { text: '', meta: '' }
+        };
 
         function getBuildRunMode() {
             return document.querySelector( 'input[name="build-run-mode"]:checked' ).value;
+        }
+
+        function getReviewMode() {
+            return document.querySelector( 'input[name="review-mode"]:checked' ).value;
+        }
+
+        function isJiraConnected() {
+            const cfg = state.jiraConfig || {};
+            return Boolean( cfg.siteUrl && cfg.email && cfg.hasToken );
+        }
+
+        function isValidJiraTicketLink( value ) {
+            try {
+                const url = new URL( String( value || '' ).trim() );
+                return ( url.protocol === 'https:' || url.protocol === 'http:' ) && /\/browse\/[A-Za-z][A-Za-z0-9_]+-\d+(?:[/?#]|$)/i.test( url.pathname + url.search + url.hash );
+            } catch {
+                return false;
+            }
+        }
+
+        function updateReviewMode() {
+            const mode = getReviewMode();
+            const usesJira = mode === 'jira';
+            const connected = isJiraConnected();
+            const ticketInput = document.getElementById( 'review-jira-link' );
+            const ticketLink = ( ticketInput.value || '' ).trim();
+            const hasTicketLink = Boolean( ticketLink );
+            const validTicketLink = isValidJiraTicketLink( ticketLink );
+            const runButton = document.getElementById( 'review-run' );
+            document.getElementById( 'review-jira-fields' ).style.display = usesJira ? 'grid' : 'none';
+            runButton.textContent = usesJira ? 'Run Jira Code Review' : 'Run Logic Review';
+            runButton.disabled = usesJira && ( !connected || !validTicketLink );
+            ticketInput.setAttribute( 'aria-invalid', String( hasTicketLink && !validTicketLink ) );
+
+            if ( !usesJira ) {
+                document.getElementById( 'review-mode-note' ).textContent = 'Reviews code logic, edge cases, state, async behavior, and regressions.';
+            } else if ( !connected ) {
+                document.getElementById( 'review-mode-note' ).textContent = 'Connect Jira to enable Jira-guided code review.';
+            } else if ( !hasTicketLink ) {
+                document.getElementById( 'review-mode-note' ).textContent = 'Enter a Jira ticket link to enable Jira-guided code review.';
+            } else if ( !validTicketLink ) {
+                document.getElementById( 'review-mode-note' ).textContent = 'Enter a valid Jira link, for example: https://your-domain.atlassian.net/browse/ABC-123';
+            } else {
+                document.getElementById( 'review-mode-note' ).textContent = 'Checks implementation against the Jira ticket and reports acceptance-criteria coverage.';
+            }
+
+            renderStoredReviewResult( mode );
         }
 
         function applyThemeClass() {
@@ -1124,10 +1204,42 @@
             el.textContent = text;
         }
 
+        function renderStoredReviewResult( mode ) {
+            const result = reviewResults[mode] || { text: '', meta: '' };
+            const outputBox = document.getElementById( 'review-output' );
+            setReviewMeta( result.meta );
+            if ( !result.text ) {
+                outputBox.style.display = 'none';
+                outputBox.textContent = '';
+                outputBox.classList.remove( 'md' );
+                return;
+            }
+            outputMarkdown( 'review-output', result.text );
+        }
+
         function updateJiraGenerateState() {
-            const link = ( document.getElementById( 'jira-link' ).value || '' ).trim();
-            const canGenerate = Boolean( link );
+            const input = document.getElementById( 'jira-link' );
+            const link = ( input.value || '' ).trim();
+            const connected = isJiraConnected();
+            const validLink = isValidJiraTicketLink( link );
+            const canGenerate = connected && validLink;
             document.getElementById( 'jira-generate' ).disabled = !canGenerate;
+            input.setAttribute( 'aria-invalid', String( Boolean( link ) && !validLink ) );
+
+            const validation = document.getElementById( 'jira-link-validation' );
+            if ( !connected ) {
+                validation.style.display = 'block';
+                validation.textContent = 'Connect Jira to enable Generate.';
+            } else if ( !link ) {
+                validation.style.display = 'none';
+                validation.textContent = '';
+            } else if ( !validLink ) {
+                validation.style.display = 'block';
+                validation.textContent = 'Use a valid link such as https://your-domain.atlassian.net/browse/ABC-123';
+            } else {
+                validation.style.display = 'none';
+                validation.textContent = 'Ticket link is valid.';
+            }
             return canGenerate;
         }
 
@@ -1178,12 +1290,16 @@
 
         function renderJiraConnectionStatus() {
             const status = document.getElementById( 'jira-conn-status' );
+            const reviewStatus = document.getElementById( 'review-jira-status' );
             const cfg = state.jiraConfig || {};
-            if ( cfg.siteUrl && cfg.email && cfg.hasToken ) {
-                status.textContent = 'Connected: ' + cfg.email + ' @ ' + cfg.siteUrl;
-                return;
-            }
-            status.textContent = 'Not connected';
+            const connected = isJiraConnected();
+            const text = connected ? 'Connected: ' + cfg.email + ' @ ' + cfg.siteUrl : 'Not connected. Connect Jira to continue.';
+            status.textContent = text;
+            reviewStatus.textContent = text;
+            document.getElementById( 'connect-jira' ).textContent = connected ? 'Reconnect Jira' : 'Connect Jira';
+            document.getElementById( 'review-connect-jira' ).textContent = connected ? 'Reconnect Jira' : 'Connect Jira';
+            updateJiraGenerateState();
+            updateReviewMode();
         }
 
         document.getElementById( 'tab-build' ).addEventListener( 'click', () => setTab( 'build' ) );
@@ -1238,6 +1354,46 @@
             }
         } );
 
+        function updateCreateBranchState() {
+            const branchName = document.getElementById( 'git-new-branch' ).value.trim();
+            const enabled = Boolean( branchName );
+            document.querySelectorAll( '[data-git-create]' ).forEach( ( button ) => {
+                button.disabled = !enabled;
+            } );
+            return enabled;
+        }
+
+        document.getElementById( 'git-new-branch' ).addEventListener( 'input', updateCreateBranchState );
+
+        document.querySelectorAll( '[data-git-create]' ).forEach( ( button ) => {
+            button.addEventListener( 'click', async ( event ) => {
+                const source = event.currentTarget.getAttribute( 'data-git-create' );
+                const branchName = document.getElementById( 'git-new-branch' ).value.trim();
+                if ( !branchName ) {
+                    output( 'git-output', 'Enter a branch name first.' );
+                    return;
+                }
+                try {
+                    output( 'git-output', 'Creating branch...' );
+                    const result = await request( 'createGitBranch', { branchName, source } );
+                    output( 'git-output', result.message || 'Branch creation commands sent.' );
+                } catch ( error ) {
+                    output( 'git-output', String( error.message || error ) );
+                }
+            } );
+        } );
+
+        function updateRevertState() {
+            const commitId = document.getElementById( 'git-revert-commit' ).value.trim();
+            const branchName = document.getElementById( 'git-revert-branch' ).value.trim();
+            const enabled = Boolean( commitId && branchName );
+            document.getElementById( 'git-revert-run' ).disabled = !enabled;
+            return enabled;
+        }
+
+        document.getElementById( 'git-revert-commit' ).addEventListener( 'input', updateRevertState );
+        document.getElementById( 'git-revert-branch' ).addEventListener( 'input', updateRevertState );
+
         document.getElementById( 'git-revert-run' ).addEventListener( 'click', async () => {
             const commitId = document.getElementById( 'git-revert-commit' ).value.trim();
             const branchName = document.getElementById( 'git-revert-branch' ).value.trim();
@@ -1279,7 +1435,9 @@
         document.getElementById( 'jira-generate' ).addEventListener( 'click', async () => {
             try {
                 if ( !updateJiraGenerateState() ) {
-                    output( 'jira-output', 'Enter Jira card link before generating.' );
+                    output( 'jira-output', isJiraConnected()
+                        ? 'Enter a valid Jira ticket link before generating.'
+                        : 'Connect Jira before generating.' );
                     return;
                 }
                 setJiraMeta( '' );
@@ -1326,23 +1484,40 @@
         } );
 
         document.getElementById( 'review-run' ).addEventListener( 'click', async () => {
+            const mode = getReviewMode();
             try {
+                const cardLink = ( document.getElementById( 'review-jira-link' ).value || '' ).trim();
+                if ( mode === 'jira' && !isJiraConnected() ) {
+                    output( 'review-output', 'Connect Jira before running Jira code review.' );
+                    return;
+                }
+                if ( mode === 'jira' && !isValidJiraTicketLink( cardLink ) ) {
+                    output( 'review-output', 'Enter a valid Jira ticket link before running Jira code review.' );
+                    return;
+                }
                 setReviewMeta( '' );
-                output( 'review-output', 'Running review...' );
-                const result = await request( 'reviewChanges', {} );
+                output( 'review-output', mode === 'jira' ? 'Fetching Jira ticket and reviewing code...' : 'Running logic review...' );
+                const result = await request( 'reviewChanges', { mode, cardLink } );
                 const text = result.text || 'No response';
                 const meta = result.meta || {};
                 const status = [
                     `Model: ${meta.model || 'unknown'}`,
-                    `Target: ${meta.target || 'master...current-branch'}`
+                    `Target: ${meta.target || 'master...current-branch'}`,
+                    `Mode: ${meta.mode === 'jira' ? 'Jira + code' : 'Logic'}`,
+                    ...( meta.mode === 'jira' ? [`Jira fetched: ${meta.jiraFetched ? 'Yes' : 'No'}`] : [] )
                 ].join( ' | ' );
-                setReviewMeta( status );
-                outputMarkdown( 'review-output', text );
+                reviewResults[mode] = { text, meta: status };
+                if ( getReviewMode() === mode ) renderStoredReviewResult( mode );
             } catch ( e ) {
-                setReviewMeta( '' );
-                output( 'review-output', String( e.message || e ) );
+                reviewResults[mode] = { text: String( e.message || e ), meta: '' };
+                if ( getReviewMode() === mode ) renderStoredReviewResult( mode );
             }
         } );
+
+        document.querySelectorAll( 'input[name="review-mode"]' ).forEach( ( input ) => {
+            input.addEventListener( 'change', updateReviewMode );
+        } );
+        document.getElementById( 'review-jira-link' ).addEventListener( 'input', updateReviewMode );
 
         document.getElementById( 'save-prompts' ).addEventListener( 'click', async () => {
             const settings = {
@@ -1367,6 +1542,19 @@
             }
         } );
 
+        document.getElementById( 'review-connect-jira' ).addEventListener( 'click', async () => {
+            try {
+                const data = await request( 'connectJira', {
+                    cardLink: document.getElementById( 'review-jira-link' ).value
+                } );
+                state.jiraConfig = data || {};
+                renderJiraConnectionStatus();
+                output( 'review-output', 'Jira connection saved. Enter a ticket link to run Jira code review.' );
+            } catch ( e ) {
+                output( 'review-output', String( e.message || e ) );
+            }
+        } );
+
         async function init() {
             const data = await request( 'getState', {} );
             state = data;
@@ -1378,6 +1566,7 @@
             state.jiraConfig = state.jiraConfig || {};
             renderJiraConnectionStatus();
             updateJiraGenerateState();
+            updateReviewMode();
             document.getElementById( 'jira-system' ).value = state.promptSettings.jiraSystemInstruction || '';
             document.getElementById( 'jira-template' ).value = state.promptSettings.jiraPromptTemplate || '';
             document.getElementById( 'review-system' ).value = state.promptSettings.reviewSystemInstruction || '';
@@ -1386,6 +1575,8 @@
             document.getElementById( 'git-branch-stage' ).value = state.gitBranchSettings.stage || 'stage';
             document.getElementById( 'git-branch-uat' ).value = state.gitBranchSettings.uat || 'UAT';
             document.getElementById( 'git-branch-master' ).value = state.gitBranchSettings.master || 'master';
+            updateCreateBranchState();
+            updateRevertState();
         }
 
         init().catch( ( e ) => output( 'build-result', String( e.message || e ) ) );

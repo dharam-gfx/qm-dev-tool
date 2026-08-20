@@ -53,7 +53,7 @@ interface PromptRunResult {
 interface BridgeRequest {
     type: 'bridgeRequest';
     requestId: string;
-    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings' | 'revertGitCommit';
+    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings' | 'revertGitCommit' | 'createGitBranch';
     payload: Record<string, unknown>;
 }
 
@@ -85,10 +85,10 @@ For each branch provide:
 Technical Implementation - list every changed file, what changed, and why.
 Impact Analysis - runtime impact, affected themes/inventory, URL params, dependencies, flags, breaking changes, fixes.`,
     reviewSystemInstruction:
-        'You are a Lead/Senior Engineer reviewing user changes. Use the complete current contents of changed files to verify imports, declarations, types, and project patterns. Report only issues caused by or affected by the current changes; do not report unrelated legacy issues.',
+        'You are a Lead/Senior Engineer reviewing user changes. Explain the result in simple, clear English. Prioritize correctness, requirement coverage, regressions, and concrete runtime impact. Report only verified issues caused by or affected by the current changes. Treat supplied full-file contents as authoritative and never infer that a symbol is missing merely because its import or declaration is absent from the diff.',
     reviewPromptTemplate: `Act as a Lead/Senior Engineer and review ONLY the code changes I made.
 
-First understand project patterns and conventions in context.
+The review context contains complete current contents for readable changed files, file-read diagnostics, and the focused diff. First understand the project patterns and conventions visible in that context.
 
 Check for:
 - Bugs and incorrect logic
@@ -105,23 +105,45 @@ Check for:
 - Regressions
 - Unnecessary complexity
 
-Review context includes the complete current contents of every changed file, followed by the focused diff. Use the full file contents to verify whether symbols, constants, imports, types, and helper functions already exist before reporting an issue.
+Prioritize findings that can change behavior, violate an explicit requirement, break compatibility, or cause a concrete maintenance risk. Do not turn informational observations, harmless redundancy, subjective style preferences, or speculative concerns into numbered issues unless the supplied context proves a project rule or real impact.
 
 Diff context:
 <INSERT_GIT_DIFF_OUTPUT>
 
 For each issue provide:
-1. Severity: CRITICAL/HIGH/MEDIUM/LOW
-2. File and location
-3. What is wrong
-4. Real edge case
-5. Recommended fix
+1. Severity and file location
+2. Problem in one or two plain sentences
+3. Short exact code quote as evidence
+4. Clear recommended fix
 
 Then provide:
-- Overall verdict: APPROVE / APPROVE WITH COMMENTS / REQUEST CHANGES
-- Top 3 priorities
-- What was done well`
+- Verdict: APPROVE / APPROVE WITH COMMENTS / REQUEST CHANGES
+- Up to 3 next steps
+- A short "Done well" note
+
+Only include Missing Input when unavailable information blocks a useful conclusion.`
 };
+
+const REVIEW_GROUNDING_RULES = `REVIEW EVIDENCE CONTRACT:
+- The supplied context is your only source of repository facts. Do not claim to have file-reading or search tools.
+- Every numbered issue must quote exact evidence from the supplied full-file contents or diff. Delete any issue that cannot be supported by quoted evidence.
+- Before claiming that an import, declaration, constant, type, helper, or return value is missing, search the supplied complete contents of that file. Absence from a diff hunk is not evidence of absence from the file.
+- An absence claim is valid only when the context marks the relevant file as READ_OK and its complete current contents do not contain the required symbol.
+- If required evidence is unavailable, list the file or dependency under MISSING INPUT with the reason. Do not report the concern as a numbered issue and do not guess.
+- CRITICAL and HIGH severities require a verified failure path and concrete impact; uncertainty must not increase severity.
+- LOW severity still requires a concrete defect or a proven project-rule violation. Keep optional cleanup and informational observations out of the numbered issue list.
+- Do not claim rendered whitespace, reactivity problems, missing exports, framework behavior, or data semantics without evidence in the supplied context.
+- Review only behavior introduced by or affected by the diff. Do not report unrelated pre-existing code.
+- If there are no verified issues, say so clearly and do not manufacture findings.
+
+RESPONSE STYLE:
+- Start with one plain-language sentence summarizing whether the change looks safe.
+- Use short headings, short bullets, and simple words. Avoid dense paragraphs and reviewer jargon.
+- Explain technical terms only when needed. State the user-visible or runtime impact directly.
+- Keep each issue concise. Do not repeat the same evidence or concern in multiple sections.
+- Show only sections that contain useful information. Omit empty Missing Input, Questions, and priority sections.
+- List at most 3 next steps, ordered by importance.
+- Do not include tool-failure disclosures, internal reasoning, or long descriptions of the review process.`;
 
 const DEFAULT_CONFIGS: BuildConfigInput[] = [
     {
@@ -265,6 +287,13 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         this.reply( message.requestId, true, data );
                         break;
                     }
+                    case 'createGitBranch': {
+                        const branchName = this.readString( message.payload.branchName, '' );
+                        const source = this.readString( message.payload.source, 'current' );
+                        const data = await this.createGitBranch( branchName, source );
+                        this.reply( message.requestId, true, data );
+                        break;
+                    }
                     case 'runBuilds': {
                         const configs = Array.isArray( message.payload.configs )
                             ? ( message.payload.configs as BuildConfigInput[] )
@@ -291,7 +320,9 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         break;
                     }
                     case 'reviewChanges': {
-                        const data = await this.reviewChanges();
+                        const mode = this.readString( message.payload.mode, 'logic' );
+                        const cardLink = this.readString( message.payload.cardLink, '' );
+                        const data = await this.reviewChanges( mode, cardLink );
                         this.reply( message.requestId, true, data );
                         break;
                     }
@@ -404,22 +435,44 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         if ( action === 'merge' ) {
             const settings = this.getGitBranchSettings();
             const branchTarget = this.normalizeBranchName( target, '' );
-            if ( !branchTarget || !Object.values( settings ).includes( branchTarget ) ) {
-                throw new Error( 'Choose a configured target branch.' );
+            const mergeTargets = [settings.dev, settings.stage, settings.uat];
+            if ( !branchTarget || !mergeTargets.includes( branchTarget ) ) {
+                throw new Error( 'Choose the configured Dev, Stage, or UAT branch.' );
             }
             const targetArg = this.quotePowerShellArgument( branchTarget );
-            terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if ($currentBranch -eq ${targetArg}) { throw 'Current branch is already the target branch.' }; git checkout ${targetArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to the target branch.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Git pull failed. You are still on the target branch.' }; git merge $currentBranch; if ($LASTEXITCODE -eq 0) { git checkout $currentBranch; Write-Host "Merge completed. Returned to $currentBranch. Commit and push manually when ready." } else { Write-Host "Merge conflict detected. Resolve it manually on ${branchTarget}. The terminal remains on the target branch." }`, true );
-            return { message: 'Checkout, pull, and merge commands sent. The branch returns only when the merge succeeds; conflicts remain on the target branch for manual resolution.' };
+            terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if ($currentBranch -eq ${targetArg}) { throw 'Current branch is already the target branch.' }; git checkout ${targetArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to the target branch.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Git pull failed. You are still on the target branch.' }; git merge --no-commit --no-ff $currentBranch; if ($LASTEXITCODE -eq 0) { git merge --abort; git checkout $currentBranch; Write-Host "No conflicts found. Ask your lead to approve and merge." } else { Write-Host "Merge conflicts found. Get approval from your lead, resolve them manually, and push." }`, true );
+            return { message: 'The merge check is running in the integrated terminal.' };
         }
 
         if ( action === 'mergeMaster' ) {
             const masterBranch = this.getGitBranchSettings().master;
             const masterArg = this.quotePowerShellArgument( masterBranch );
-            terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if ($currentBranch -eq ${masterArg}) { throw 'Current branch is already the master branch.' }; git checkout ${masterArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to master.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Master pull failed. You are still on master.' }; git checkout $currentBranch; if ($LASTEXITCODE -ne 0) { throw 'Could not return to the current branch.' }; git merge ${masterArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Master merge completed on $currentBranch. Commit and push manually when ready." } else { Write-Host "Merge conflict detected. Resolve it manually on $currentBranch." }`, true );
-            return { message: 'Master checkout, pull, and merge commands sent. Commit and push remain manual.' };
+            terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if ($currentBranch -eq ${masterArg}) { throw 'Current branch is already the master branch.' }; git checkout ${masterArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to master.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Master pull failed. You are still on master.' }; git checkout $currentBranch; if ($LASTEXITCODE -ne 0) { throw 'Could not return to the current branch.' }; git merge --no-commit --no-ff ${masterArg}; if ($LASTEXITCODE -eq 0) { git merge --abort; Write-Host "No conflicts found. Ask your lead to approve and merge." } else { git merge --abort; Write-Host "Merge conflicts found. Resolve them before asking your lead to approve and merge." }`, true );
+            return { message: 'Checked the master merge without committing or pushing. Ask your lead to approve and merge when no conflicts are found.' };
         }
 
         throw new Error( 'Unsupported Git action.' );
+    }
+
+    private async createGitBranch( branchName: string, source: string ): Promise<{ message: string }> {
+        const newBranch = this.normalizeBranchName( branchName, '' );
+        if ( !newBranch ) {
+            throw new Error( 'Enter a valid branch name (letters, numbers, dot, dash, underscore, slash).' );
+        }
+
+        const workspaceRoot = this.getWorkspaceRoot();
+        const terminal = this.getGitTerminal( workspaceRoot );
+        const branchArg = this.quotePowerShellArgument( newBranch );
+
+        if ( source === 'master' ) {
+            const masterBranch = this.getGitBranchSettings().master;
+            const masterArg = this.quotePowerShellArgument( masterBranch );
+            terminal.sendText( `git checkout ${masterArg}; if ($LASTEXITCODE -ne 0) { throw 'Could not switch to master. Commit or stash your changes first.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Master pull failed. You are still on master.' }; git checkout -b ${branchArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Created ${newBranch} from ${masterBranch}." } else { Write-Host "Could not create ${newBranch}. It may already exist." }`, true );
+            return { message: `Creating ${newBranch} from ${masterBranch} after pulling the latest changes.` };
+        }
+
+        terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if (-not $currentBranch) { throw 'Could not determine the current branch.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Git pull failed. Branch was not created.' }; git checkout -b ${branchArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Created ${newBranch} from $currentBranch." } else { Write-Host "Could not create ${newBranch}. It may already exist." }`, true );
+        return { message: `Creating ${newBranch} from the current branch after pulling the latest changes.` };
     }
 
     private async revertGitCommit( commitId: string, branchName: string ): Promise<{ message: string }> {
@@ -548,6 +601,18 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
     private runCommand( command: string, cwd = process.cwd() ): Promise<string> {
         return new Promise( ( resolve, reject ) => {
             cp.exec( command, { cwd, maxBuffer: 10 * 1024 * 1024 }, ( error, stdout, stderr ) => {
+                if ( error ) {
+                    reject( new Error( stderr || error.message ) );
+                    return;
+                }
+                resolve( stdout );
+            } );
+        } );
+    }
+
+    private runGitCommand( args: string[], cwd: string ): Promise<string> {
+        return new Promise( ( resolve, reject ) => {
+            cp.execFile( 'git', args, { cwd, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 }, ( error, stdout, stderr ) => {
                 if ( error ) {
                     reject( new Error( stderr || error.message ) );
                     return;
@@ -931,8 +996,14 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
     }
 
     private async getCurrentBranchName( workspaceRoot: string ): Promise<string> {
-        const branch = ( await this.runCommand( 'git rev-parse --abbrev-ref HEAD', workspaceRoot ) ).trim();
+        const branch = ( await this.runGitCommand( ['rev-parse', '--abbrev-ref', 'HEAD'], workspaceRoot ) ).trim();
         return branch || 'HEAD';
+    }
+
+    private async getGitRepositoryRoot( workspaceRoot: string ): Promise<string> {
+        const repositoryRoot = ( await this.runGitCommand( ['rev-parse', '--show-toplevel'], workspaceRoot ) ).trim();
+        if ( !repositoryRoot ) throw new Error( 'Could not determine the Git repository root.' );
+        return path.resolve( repositoryRoot );
     }
 
     private async resolveBranchTarget( inputBranch: string, workspaceRoot: string ): Promise<{ displayBranch: string; diffBranch: string }> {
@@ -981,32 +1052,51 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
 
     private async getReviewContext(): Promise<string> {
         const workspaceRoot = this.getWorkspaceRoot();
-        const currentBranch = await this.getCurrentBranchName( workspaceRoot );
-        const nameStatus = await this.runCommand( `git diff master...${currentBranch} --name-status`, workspaceRoot );
-        const changedFilesOutput = await this.runCommand( `git diff master...${currentBranch} --name-only -z`, workspaceRoot );
-        const diff = await this.runCommand( `git diff master...${currentBranch}`, workspaceRoot );
+        const repositoryRoot = await this.getGitRepositoryRoot( workspaceRoot );
+        const currentBranch = await this.getCurrentBranchName( repositoryRoot );
+        const baseBranch = this.getGitBranchSettings().master;
+        const comparison = `${baseBranch}...${currentBranch}`;
+        const nameStatus = await this.runGitCommand( ['diff', comparison, '--name-status'], repositoryRoot );
+        const changedFilesOutput = await this.runGitCommand( ['diff', comparison, '--name-only', '--diff-filter=ACMRTUXB', '-z'], repositoryRoot );
+        const diff = await this.runGitCommand( ['diff', comparison], repositoryRoot );
         const changedFiles = changedFilesOutput.split( '\0' ).map( ( file ) => file.trim() ).filter( Boolean );
         const fileContents: string[] = [];
+        const unavailableFiles: string[] = [];
 
         for ( const file of changedFiles ) {
-            if ( path.isAbsolute( file ) || file.split( /[\\/]+/ ).includes( '..' ) ) continue;
+            if ( path.isAbsolute( file ) || file.split( /[\\/]+/ ).includes( '..' ) ) {
+                unavailableFiles.push( `${file}: rejected unsafe path` );
+                continue;
+            }
 
             try {
-                const content = await fs.promises.readFile( path.join( workspaceRoot, file ), 'utf8' );
-                fileContents.push( `File: ${file}\n<FILE_CONTENT>\n${content}\n</FILE_CONTENT>` );
-            } catch {
-                // Deleted or unreadable files remain represented by the diff.
+                const filePath = path.resolve( repositoryRoot, file );
+                if ( !filePath.startsWith( `${repositoryRoot}${path.sep}` ) ) {
+                    unavailableFiles.push( `${file}: resolved outside repository root` );
+                    continue;
+                }
+                const buffer = await fs.promises.readFile( filePath );
+                if ( buffer.includes( 0 ) ) {
+                    unavailableFiles.push( `${file}: binary file` );
+                    continue;
+                }
+                fileContents.push( `File: ${file}\nStatus: READ_OK (complete current file)\n<FULL_FILE_CONTENT>\n${buffer.toString( 'utf8' )}\n</FULL_FILE_CONTENT>` );
+            } catch ( error: any ) {
+                unavailableFiles.push( `${file}: ${error?.code || error?.message || 'read failed'} (repository root: ${repositoryRoot})` );
             }
         }
 
         return [
-            `Target: master...${currentBranch}`,
+            `Target: ${comparison}`,
             '',
             'Changed Files (--name-status):',
             nameStatus.trim() || 'No changed files.',
             '',
             'Complete Current Contents Of Changed Files:',
-            fileContents.join( '\n\n' ) || 'No readable changed files.',
+            fileContents.join( '\n\n' ) || 'No readable changed files were returned by Git.',
+            '',
+            'Unavailable Changed Files:',
+            unavailableFiles.join( '\n' ) || 'None.',
             '',
             'Diff:',
             diff.trim() || 'No diff content.'
@@ -1059,21 +1149,42 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
         };
     }
 
-    private async reviewChanges(): Promise<{ text: string; meta: { model: string; target: string } }> {
+    private async reviewChanges( requestedMode: string, cardLink: string ): Promise<{ text: string; meta: { model: string; target: string; mode: string; jiraFetched: boolean } }> {
         const workspaceRoot = this.getWorkspaceRoot();
         const currentBranch = await this.getCurrentBranchName( workspaceRoot );
         const prompts = this.getPromptSettings();
+        const mode = requestedMode === 'jira' ? 'jira' : 'logic';
+        const jiraContext = mode === 'jira' ? await this.fetchJiraCardContext( cardLink ) : '';
+        if ( mode === 'jira' && !jiraContext ) {
+            throw new Error( 'Enter a Jira ticket link for Jira-guided review.' );
+        }
         const diffReport = await this.getReviewContext();
+        const promptWithContext = prompts.reviewPromptTemplate.includes( '<INSERT_GIT_DIFF_OUTPUT>' )
+            ? prompts.reviewPromptTemplate.replace( '<INSERT_GIT_DIFF_OUTPUT>', diffReport || '(No diff output)' )
+            : `${prompts.reviewPromptTemplate}\n\nReview context:\n${diffReport || '(No diff output)'}`;
+        const modeInstructions = mode === 'jira'
+            ? `REVIEW MODE: JIRA-GUIDED CODE REVIEW
+Use the ticket to understand intent and scope, then verify the implementation against the full-file contents and diff. Code evidence determines what the implementation does; Jira determines what it is expected to do.
+
+JIRA TICKET CONTEXT:
+${jiraContext}
+
+Start with a short Ticket Check section. For each explicit acceptance criterion or clear requirement, use one line: PASS, PARTIAL, FAIL, or CANNOT VERIFY, followed by a brief reason. Do not invent requirements. Include Questions only when an unclear requirement blocks the review. Report a failed requirement as an issue only when the supplied code proves the gap. Jira text explains intent but does not prove the code is correct.`
+            : `REVIEW MODE: LOGIC REVIEW
+Check the changed logic for incorrect conditions, null and boundary cases, state changes, async order, fallbacks, duplicate execution, regressions, and framework-version differences. Report verified defects only. Keep optional simplifications out of the issue list and do not invent product requirements.`;
         const userPrompt = [
-            prompts.reviewPromptTemplate.replace( '<INSERT_GIT_DIFF_OUTPUT>', diffReport || '(No diff output)' ),
-            'Grounding rule: verify every finding against the complete current file contents. Do not claim that an import, constant, type, or helper is missing unless it is absent from the supplied full file context.'
+            modeInstructions,
+            promptWithContext,
+            REVIEW_GROUNDING_RULES
         ].join( '\n\n' );
         const result = await this.runCopilotPrompt( prompts.reviewSystemInstruction, userPrompt );
         return {
             text: result.text,
             meta: {
                 model: result.modelLabel,
-                target: `master...${currentBranch}`
+                target: `${this.getGitBranchSettings().master}...${currentBranch}`,
+                mode,
+                jiraFetched: Boolean( jiraContext )
             }
         };
     }
