@@ -726,6 +726,22 @@
             </div>
 
             <div class="git-section">
+                <h2 class="git-section-title">Quick switch branch</h2>
+                <div class="note">Uses the branch names configured below. Switching fails with a message if the branch cannot be found locally or on origin.</div>
+                <div class="git-actions">
+                    <button class="action" data-git-switch="dev">Switch to Dev</button>
+                    <button class="action" data-git-switch="stage">Switch to Stage</button>
+                    <button class="action" data-git-switch="uat">Switch to UAT</button>
+                    <button class="action" data-git-switch="master">Switch to Master</button>
+                </div>
+                <div class="row">
+                    <label for="git-switch-branch">Branch name</label>
+                    <input id="git-switch-branch" placeholder="branch-name" />
+                </div>
+                <button id="git-switch-run" class="action" disabled>Switch to given branch</button>
+            </div>
+
+            <div class="git-section">
                 <h2 class="git-section-title">Branch merge actions</h2>
                 <div class="note">Dev, Stage, and UAT checks pull the target branch and test the merge. If no conflicts are found, the test merge is aborted and you return to your current branch. If conflicts are found, stay on the target branch, get approval from your lead, resolve them manually, and push.</div>
                 <div class="git-actions">
@@ -1320,6 +1336,48 @@
                     output( 'git-output', String( error.message || error ) );
                 }
             } );
+        } );
+
+        document.querySelectorAll( '[data-git-switch]' ).forEach( ( button ) => {
+            button.addEventListener( 'click', async ( event ) => {
+                const switchKey = event.currentTarget.getAttribute( 'data-git-switch' );
+                const settings = state.gitBranchSettings || {};
+                const branchName = settings[switchKey] || '';
+                if ( !branchName ) {
+                    output( 'git-output', 'Configure this branch name first.' );
+                    return;
+                }
+                try {
+                    output( 'git-output', `Switching to ${branchName}...` );
+                    const result = await request( 'switchGitBranch', { branchName } );
+                    output( 'git-output', result.message || 'Branch switch commands sent.' );
+                } catch ( error ) {
+                    output( 'git-output', String( error.message || error ) );
+                }
+            } );
+        } );
+
+        function updateSwitchBranchState() {
+            const branchName = document.getElementById( 'git-switch-branch' ).value.trim();
+            document.getElementById( 'git-switch-run' ).disabled = !branchName;
+            return Boolean( branchName );
+        }
+
+        document.getElementById( 'git-switch-branch' ).addEventListener( 'input', updateSwitchBranchState );
+
+        document.getElementById( 'git-switch-run' ).addEventListener( 'click', async () => {
+            const branchName = document.getElementById( 'git-switch-branch' ).value.trim();
+            if ( !branchName ) {
+                output( 'git-output', 'Enter a branch name first.' );
+                return;
+            }
+            try {
+                output( 'git-output', `Switching to ${branchName}...` );
+                const result = await request( 'switchGitBranch', { branchName } );
+                output( 'git-output', result.message || 'Branch switch commands sent.' );
+            } catch ( error ) {
+                output( 'git-output', String( error.message || error ) );
+            }
         } );
 
         document.querySelectorAll( '[data-git-merge]' ).forEach( ( button ) => {

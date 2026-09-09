@@ -84,6 +84,13 @@ Enter a branch name based on the Jira ticket key, using either the ticket key al
 
 The new branch name must contain only letters, numbers, dots, dashes, underscores, and slashes. The extension does not automatically push the newly created branch.
 
+#### Quick switch branch
+
+Switch the current branch without leaving the sidebar:
+
+1. **Switch to Dev / Stage / UAT / Master** use the branch names configured in the Git tab. The extension checks whether the branch exists locally, then on `origin`, and checks it out. If the branch cannot be found either place, it shows `Unable to find branch '<name>'.`
+2. Enter any branch name in the input field and click **Switch to given branch** (enabled once text is entered) to switch to a branch not covered by the four presets
+
 #### Revert commit
 
 Enter a commit ID and branch name, then click **Revert**. The extension runs:
@@ -149,7 +156,7 @@ QM Dev Tool uses VS Code chat models through your signed-in Copilot account.
 2. In VS Code open Extensions view
 3. Use Install from VSIX and select generated .vsix file
 
-The package command creates a file such as `qm-dev-tool-extension-0.0.12.vsix` in the workspace root.
+The package command creates a file such as `qm-dev-tool-extension-0.0.13.vsix` in the workspace root.
 
 ### From Marketplace
 

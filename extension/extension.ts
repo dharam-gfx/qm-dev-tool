@@ -53,7 +53,7 @@ interface PromptRunResult {
 interface BridgeRequest {
     type: 'bridgeRequest';
     requestId: string;
-    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings' | 'revertGitCommit' | 'createGitBranch';
+    method: 'getState' | 'saveBuildConfigs' | 'savePromptSettings' | 'saveJiraConfig' | 'connectJira' | 'copyToClipboard' | 'selectProjectPath' | 'runBuilds' | 'runBuildRow' | 'generateJira' | 'reviewChanges' | 'runGitAction' | 'saveGitBranchSettings' | 'revertGitCommit' | 'createGitBranch' | 'switchGitBranch';
     payload: Record<string, unknown>;
 }
 
@@ -294,6 +294,12 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
                         this.reply( message.requestId, true, data );
                         break;
                     }
+                    case 'switchGitBranch': {
+                        const branchName = this.readString( message.payload.branchName, '' );
+                        const data = await this.switchGitBranch( branchName );
+                        this.reply( message.requestId, true, data );
+                        break;
+                    }
                     case 'runBuilds': {
                         const configs = Array.isArray( message.payload.configs )
                             ? ( message.payload.configs as BuildConfigInput[] )
@@ -473,6 +479,20 @@ class QmDevToolWebviewProvider implements vscode.WebviewViewProvider {
 
         terminal.sendText( `$currentBranch = (git branch --show-current).Trim(); if (-not $currentBranch) { throw 'Could not determine the current branch.' }; git pull; if ($LASTEXITCODE -ne 0) { throw 'Git pull failed. Branch was not created.' }; git checkout -b ${branchArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Created ${newBranch} from $currentBranch." } else { Write-Host "Could not create ${newBranch}. It may already exist." }`, true );
         return { message: `Creating ${newBranch} from the current branch after pulling the latest changes.` };
+    }
+
+    private async switchGitBranch( branchName: string ): Promise<{ message: string }> {
+        const target = this.normalizeBranchName( branchName, '' );
+        if ( !target ) {
+            throw new Error( 'Enter a valid branch name (letters, numbers, dot, dash, underscore, slash).' );
+        }
+
+        const workspaceRoot = this.getWorkspaceRoot();
+        const terminal = this.getGitTerminal( workspaceRoot );
+        const branchArg = this.quotePowerShellArgument( target );
+
+        terminal.sendText( `git show-ref --verify --quiet "refs/heads/${target}"; if ($LASTEXITCODE -eq 0) { git checkout ${branchArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Switched to ${target}." } else { Write-Host "Could not switch to ${target}. Commit or stash your changes first." } } else { git fetch origin ${branchArg} --quiet 2>$null; git show-ref --verify --quiet "refs/remotes/origin/${target}"; if ($LASTEXITCODE -eq 0) { git checkout ${branchArg}; if ($LASTEXITCODE -eq 0) { Write-Host "Switched to ${target} (tracking origin/${target})." } else { Write-Host "Could not switch to ${target}. Commit or stash your changes first." } } else { Write-Host "Unable to find branch '${target}'." } }`, true );
+        return { message: `Checking for ${target} and switching in the integrated terminal.` };
     }
 
     private async revertGitCommit( commitId: string, branchName: string ): Promise<{ message: string }> {
